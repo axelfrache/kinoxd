@@ -110,6 +110,27 @@ export function gunModel(def: WeaponDef) {
   return wrap;
 }
 
+/** Uniform scale applied to the first-person model (wonder weapons are built larger). */
+export const viewScale = (def: WeaponDef) => (def.wonder ? 0.62 : 1);
+
+/** Distance of the back of the weapon in front of the eye when aiming down sights. */
+export const ADS_Z = -0.24;
+/** Angle (rad) between the crosshair and the top of the muzzle when aiming. */
+export const ADS_CLEARANCE = 0.015;
+
+/**
+ * Viewmodel position when aiming down sights, computed from the weapon's bounding box
+ * (model space: barrel toward -Z, back end at z=0).
+ * The top of the muzzle is placed just below the screen centre; because the model's top is
+ * flat and every other point is closer to the eye, the whole weapon stays below the line of
+ * sight instead of covering the target.
+ */
+export function adsOffset(box: THREE.Box3, scale: number, z = ADS_Z, clearance = ADS_CLEARANCE) {
+  const muzzleDepth = -(z + scale * box.min.z);
+  const y = -scale * box.max.y - Math.tan(clearance) * muzzleDepth;
+  return new THREE.Vector3(0, y, z);
+}
+
 export function buildViewModel(def: WeaponDef) {
   const g = new THREE.Group();
   const gun = gunModel(def); g.add(gun);
@@ -130,6 +151,7 @@ export function buildViewModel(def: WeaponDef) {
   muzzle.add(new THREE.Mesh(new THREE.CircleGeometry(size * 0.45, 6), fm));
   muzzle.visible = false;
   g.userData.muzzle = muzzle;
+  g.userData.box = b;
   return g;
 }
 

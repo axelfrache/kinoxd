@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
 import { collideCircle, type Collider } from './world';
-import { WEAPONS, papDef, PAP_COST, BOX_POOL } from './weapons';
+import { WEAPONS, papDef, PAP_COST, BOX_POOL, adsOffset, ADS_CLEARANCE } from './weapons';
 import { createHudStore } from './hudStore';
 
 const wall = (minX: number, minZ: number, maxX: number, maxZ: number, active = true, type = 'wall'): Collider =>
@@ -64,5 +65,34 @@ describe('hud store', () => {
     hud.set({ perks: [{ letter: 'C', color: '#ff7a5a' }] });
     expect(f).toHaveBeenCalledTimes(2);
     expect(hud.get().points).toBe(510);
+  });
+});
+
+describe('adsOffset', () => {
+  // vertical angle of a point seen from the eye (camera looks toward -Z); negative = below the crosshair
+  const angle = (p: THREE.Vector3) => Math.atan2(p.y, -p.z);
+  const corners = (b: THREE.Box3) => [0, 1, 2, 3, 4, 5, 6, 7].map(i => new THREE.Vector3(
+    i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z));
+
+  const models = {
+    pistol: new THREE.Box3(new THREE.Vector3(-0.02, -0.07, -0.3), new THREE.Vector3(0.02, 0.07, 0)),
+    lmg: new THREE.Box3(new THREE.Vector3(-0.05, -0.12, -0.85), new THREE.Vector3(0.05, 0.12, 0)),
+    bulkyWonder: new THREE.Box3(new THREE.Vector3(-0.13, -0.17, -0.54), new THREE.Vector3(0.13, 0.17, 0)),
+  };
+
+  for (const [name, box] of Object.entries(models)) {
+    for (const scale of [1, 0.62]) {
+      it(`keeps the ${name} model below the crosshair (scale ${scale})`, () => {
+        const pos = adsOffset(box, scale);
+        const world = (c: THREE.Vector3) => c.clone().multiplyScalar(scale).add(pos);
+        const muzzleTop = world(new THREE.Vector3(0, box.max.y, box.min.z));
+        expect(angle(muzzleTop)).toBeCloseTo(-ADS_CLEARANCE, 6);
+        for (const c of corners(box)) expect(angle(world(c))).toBeLessThanOrEqual(-ADS_CLEARANCE + 1e-9);
+      });
+    }
+  }
+
+  it('centres the weapon horizontally', () => {
+    expect(adsOffset(models.pistol, 1).x).toBe(0);
   });
 });

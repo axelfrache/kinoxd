@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildWorld, outlined, collideCircle, type PerkDef, type WallBuy, type Door, type PerkMachine, type GameWindow, type MysteryBox } from './world';
-import { WEAPONS, BOX_POOL, BOX_WEIGHT, PAP_COST, papDef, buildViewModel, buildKnife, buildGrenadeHand, gunModel, type WeaponDef } from './weapons';
+import { WEAPONS, BOX_POOL, BOX_WEIGHT, PAP_COST, papDef, buildViewModel, buildKnife, buildGrenadeHand, gunModel, viewScale, adsOffset, type WeaponDef } from './weapons';
 import { buildTraps, buildPap, makeBolt, type Trap, type Pap, type TrapCtx } from './traps';
 import { loadAll } from './assets';
 import { Zombies, type Zombie, type KillOpts } from './zombies';
@@ -169,12 +169,15 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
 
   // ---------- Weapons ----------
   const curW = () => G.inv[G.cur] as InvWeapon | undefined;
+  let adsPos = new THREE.Vector3(); // set per weapon in equip()
   function equip(i: number) {
     if (!G.inv[i]) return;
     G.cur = i; G.reloading = false; G.swapT = 0.35;
     if (G.vm) vScene.remove(G.vm);
     const w = G.inv[i];
-    G.vm = buildViewModel(w.def); G.vm.scale.setScalar(w.def.wonder ? 0.62 : 1); vScene.add(G.vm);
+    const s = viewScale(w.def);
+    G.vm = buildViewModel(w.def); G.vm.scale.setScalar(s); vScene.add(G.vm);
+    adsPos = adsOffset(G.vm.userData.box as THREE.Box3, s);
   }
   function give(def: WeaponDef) {
     const w: InvWeapon = { def, base: def, lvl: 0, mag: def.mag, reserve: def.reserve };
@@ -796,14 +799,17 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
 
   // ---------- Loop ----------
   const clock = new THREE.Clock();
-  const HIP = new THREE.Vector3(0.17, -0.15, -0.3), ADS = new THREE.Vector3(0, -0.06, -0.24), vmPos = HIP.clone();
+  const HIP = new THREE.Vector3(0.17, -0.15, -0.3), vmPos = HIP.clone();
+  let adsK = 0; // 0 = hip, 1 = fully aimed
   function updateViewModel(dt: number) {
     const vm = G.vm; if (!vm) return;
     const cw = curW(); vm.visible = !(cw && cw.inMachine);
-    vmPos.lerp(player.ads ? ADS : HIP, Math.min(1, dt * 14));
+    const blend = Math.min(1, dt * 14);
+    vmPos.lerp(player.ads ? adsPos : HIP, blend); adsK += ((player.ads ? 1 : 0) - adsK) * blend;
+    const kick = G.recoil * (1 - adsK * 0.7); // keep the muzzle from jumping over the target while aiming
     const bobA = player.moving ? (player.ads ? 0.15 : 1) : 0;
-    vm.position.set(vmPos.x + Math.cos(player.bob * 0.5) * 0.012 * bobA, vmPos.y + Math.abs(Math.sin(player.bob * 0.5)) * 0.012 * bobA, vmPos.z + G.recoil * 0.06);
-    vm.rotation.set(G.recoil * 0.25, 0, 0);
+    vm.position.set(vmPos.x + Math.cos(player.bob * 0.5) * 0.012 * bobA, vmPos.y + Math.abs(Math.sin(player.bob * 0.5)) * 0.012 * bobA, vmPos.z + kick * 0.06);
+    vm.rotation.set(kick * 0.25, 0, 0);
     if (player.sprinting) { vm.rotation.y = 0.6; vm.rotation.x = -0.3; vm.position.x -= 0.05; }
     if (player.slideT > 0) { vm.rotation.z = 0.35; vm.position.x -= 0.04; vm.position.y -= 0.02; }
     nadeVm.visible = G.throwT > 0;
