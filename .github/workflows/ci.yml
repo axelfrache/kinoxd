@@ -61,17 +61,9 @@ jobs:
         run: ${{ matrix.command }}
 
   image:
-    name: Image / ${{ matrix.app }}
+    name: Image
     needs: [checks]
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - app: frontend
-            image: ghcr.io/${{ github.repository }}
-          - app: backend
-            image: ghcr.io/${{ github.repository }}-server
 
     steps:
       - name: Checkout
@@ -92,7 +84,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ matrix.image }}
+          images: ghcr.io/${{ github.repository }}
           flavor: |
             latest=${{ github.ref == 'refs/heads/main' }}
           tags: |
@@ -102,12 +94,13 @@ jobs:
             type=ref,event=tag
             type=sha,prefix=sha-
 
+      # frontend + co-op server in a single image (root Dockerfile)
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
-          context: ./${{ matrix.app }}
+          context: .
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.app }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+          cache-from: type=gha,scope=kinoxd
+          cache-to: type=gha,mode=max,scope=kinoxd

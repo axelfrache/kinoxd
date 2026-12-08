@@ -10,7 +10,7 @@ const ERRORS: Record<string, string> = {
   not_host: 'Only the host can start', bad_request: 'Invalid request', connection: 'Cannot reach the game server',
 };
 
-/** Same origin `/ws` (proxied by nginx in production, by Vite in development) unless VITE_WS_URL is set. */
+/** Same origin `/ws` (served by the Node server in production, proxied by Vite in development) unless VITE_WS_URL is set. */
 export function serverUrl() {
   const env = import.meta.env.VITE_WS_URL as string | undefined;
   if (env) return env;

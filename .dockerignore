@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/*.test.ts
+.git
+.github
+Dockerfile
+.dockerignore
+compose.yaml

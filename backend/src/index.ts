@@ -1,13 +1,18 @@
 import http from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
+import path from 'node:path';
 import { Rooms, parseClientMsg, type Conn } from './rooms.js';
+import { serveStatic } from './static.js';
 
 const PORT = Number(process.env.PORT ?? 8081);
 const HEARTBEAT_MS = 15_000;
+// built frontend to serve next to the WebSocket (set in the Docker image; unset in development, where Vite serves it)
+const STATIC_DIR = process.env.STATIC_DIR ? path.resolve(process.env.STATIC_DIR) : null;
 
 const rooms = new Rooms();
 const server = http.createServer((req, res) => {
   if (req.url === '/health') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('ok'); return; }
+  if (STATIC_DIR && serveStatic(STATIC_DIR, req, res)) return;
   res.writeHead(404); res.end();
 });
 // 64 KB is far above the largest snapshot (300 zombies in Hell mode ≈ 15 KB)
@@ -38,7 +43,7 @@ const beat = setInterval(() => {
   }
 }, HEARTBEAT_MS);
 
-server.listen(PORT, () => console.log(`kinoxd server listening on :${PORT}`));
+server.listen(PORT, () => console.log(`kinoxd server listening on :${PORT}${STATIC_DIR ? ` (serving ${STATIC_DIR})` : ''}`));
 
 const shutdown = () => { clearInterval(beat); wss.close(); server.close(() => process.exit(0)); };
 process.on('SIGTERM', shutdown);
