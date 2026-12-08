@@ -87,9 +87,9 @@ export function buildTraps(scene: THREE.Scene, world: World) {
   const eLight = new THREE.PointLight(0x7fd4ff, 0, 9, 1.4); eLight.position.set(10, 1.4, 0); scene.add(eLight);
   const eBolts = new THREE.Group(); scene.add(eBolts);
   make({
-    id: 'elec', name: 'PIÈGE ÉLECTRIQUE', cost: 1000, dur: 20, cd: 45, zone: ez,
+    id: 'elec', name: 'ELECTRIC TRAP', cost: 1000, dur: 20, cd: 45, zone: ez,
     swPos: new THREE.Vector3(9.76, 1.45, 3.2), swN: new THREE.Vector3(-1, 0, 0),
-    requires: () => world.room('B').open, reqMsg: "Ouvrez d'abord l'accès à l'Entrepôt",
+    requires: () => world.room('B').open, reqMsg: 'Open the way to the Warehouse first',
     start() { emitters.forEach(s => s.material.color.set(0x9fe6ff)); },
     end() { eBolts.clear(); eLight.intensity = 0; emitters.forEach(s => s.material.color.set(0x2a5a80)); },
     run(dt, c) {
@@ -127,7 +127,7 @@ export function buildTraps(scene: THREE.Scene, world: World) {
     m.visible = false; scene.add(m); flames.push(m);
   }
   make({
-    id: 'fire', name: 'PIÈGE INCENDIAIRE', cost: 1000, dur: 20, cd: 45, zone: fz,
+    id: 'fire', name: 'FIRE TRAP', cost: 1000, dur: 20, cd: 45, zone: fz,
     swPos: new THREE.Vector3(25.76, 1.45, 4.5), swN: new THREE.Vector3(-1, 0, 0),
     requires: () => world.room('B').open,
     start() { heatMat.color.set(0xff6a1a); flames.forEach(f => f.visible = true); },
@@ -167,7 +167,7 @@ export function buildTraps(scene: THREE.Scene, world: World) {
     return { w, s, target: 3.0 };
   });
   make({
-    id: 'shutter', name: 'VOLETS BLINDÉS', cost: 750, dur: 25, cd: 50,
+    id: 'shutter', name: 'ARMORED SHUTTERS', cost: 750, dur: 25, cd: 50,
     swPos: new THREE.Vector3(-9.76, 1.45, 5.5), swN: new THREE.Vector3(1, 0, 0),
     start(c) {
       c.sfx.slam();

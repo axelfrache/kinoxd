@@ -82,7 +82,7 @@ export function buildWorld(scene: THREE.Scene): World {
   const W = { colliders: [], solids: [], windows: [], doors: [], wallBuys: [], perks: [], rooms: [], lights: [], blood: [] } as unknown as World;
   const H = 3.2, T = 0.4;
   W.rooms.push({ id: 'A', name: 'Bunker', minX: -10, maxX: 10, minZ: -10, maxZ: 10, open: true });
-  W.rooms.push({ id: 'B', name: 'Entrepôt', minX: 10, maxX: 26, minZ: -8, maxZ: 8, open: false });
+  W.rooms.push({ id: 'B', name: 'Warehouse', minX: 10, maxX: 26, minZ: -8, maxZ: 8, open: false });
   W.room = id => W.rooms.find(r => r.id === id)!;
   W.roomAt = (x, z) => W.rooms.find(r => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) || null;
 
@@ -202,7 +202,7 @@ export function buildWorld(scene: THREE.Scene): World {
   prop('pallet', 4.6, 3.2, 0.2, 1.3); prop('pallet', 4.6, 3.2, 0.25, 1.3, false, 0.14); prop('pallet', 4.6, 3.2, 0.15, 1.3, false, 0.28); prop('palletBroken', 5.6, 4.6, 1.2, 1.3, false);
   prop('trash1', -8.9, -3.2, 0, null, false); prop('trash2', -8.6, -4.0, 1, null, false); prop('cinder', 2.5, -6, 0.4, null, false); prop('cinder', 2.9, -6.3, 1.1, null, false);
   prop('wheels', -8.6, 3.5, 0.3, 0.9);
-  // Entrepôt
+  // Warehouse
   prop('pipes', 24.9, -3.6, 0, null);
   for (let i = 0; i < 4; i++) prop('pallet', 21.6, -6.2, 0.05 * i, 1.3, i === 0, i * 0.14);
   prop('barrel', 15, 3); prop('barrel', 15.7, 3.4); prop('barrel', 20.5, 2.5, 1);

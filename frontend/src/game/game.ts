@@ -53,18 +53,18 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     for (const c of [camera, vCam]) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); }
   });
 
-  await loadAll(p => { hud.set({ cta: 'CHARGEMENT ' + Math.round(p * 100) + ' %' }); });
-  hud.set({ cta: 'CLIQUER POUR JOUER · PLEIN ÉCRAN' });
+  await loadAll(p => { hud.set({ cta: 'LOADING ' + Math.round(p * 100) + '%' }); });
+  hud.set({ cta: 'CLICK TO PLAY · FULLSCREEN' });
   const world = buildWorld(scene);
   world.addWallBuy(WEAPONS.shotgun, new THREE.Vector3(2, 1.5, 9.78), new THREE.Vector3(0, 0, -1));
   world.addWallBuy(WEAPONS.smg, new THREE.Vector3(-9.78, 1.5, -5), new THREE.Vector3(1, 0, 0));
   world.addWallBuy(WEAPONS.ar, new THREE.Vector3(14, 1.5, -7.78), new THREE.Vector3(0, 0, 1));
   const PERKS: Record<string, PerkDef> = {
-    iron:   { id: 'iron',   name: 'COLOSSE COLA',   desc: 'Santé max 250', cost: 2500, color: 0x8a2a24, glow: 0xff7a5a, letter: 'C' },
-    quick:  { id: 'quick',  name: 'ÉCLAIR SODA',    desc: 'Rechargement 2× plus rapide', cost: 3000, color: 0x2b6f9a, glow: 0x6fd0ff, letter: 'É' },
-    wind:   { id: 'wind',   name: 'PHÉNIX TONIC',   desc: 'Se relever une fois après la mort', cost: 500, color: 0x2f7a4a, glow: 0x7dffa8, letter: 'P' },
-    energy: { id: 'energy', name: 'MARATHON MALT',  desc: 'Course +20 % · glissade plus longue et plus fréquente', cost: 2000, color: 0x9a7a1a, glow: 0xffd24a, letter: 'M' },
-    double: { id: 'double', name: 'DOUBLE DÉTENTE', desc: 'Cadence +33 % · dégâts des balles ×2', cost: 2000, color: 0x8a4a1a, glow: 0xff9a3a, letter: 'D' },
+    iron:   { id: 'iron',   name: 'COLOSSUS COLA',  desc: 'Max health 250', cost: 2500, color: 0x8a2a24, glow: 0xff7a5a, letter: 'C' },
+    quick:  { id: 'quick',  name: 'LIGHTNING SODA', desc: '2× faster reload', cost: 3000, color: 0x2b6f9a, glow: 0x6fd0ff, letter: 'L' },
+    wind:   { id: 'wind',   name: 'PHOENIX TONIC',  desc: 'Get back up once after dying', cost: 500, color: 0x2f7a4a, glow: 0x7dffa8, letter: 'P' },
+    energy: { id: 'energy', name: 'MARATHON MALT',  desc: 'Sprint +20% · longer, more frequent slides', cost: 2000, color: 0x9a7a1a, glow: 0xffd24a, letter: 'M' },
+    double: { id: 'double', name: 'DOUBLE TAP',     desc: 'Fire rate +33% · bullet damage ×2', cost: 2000, color: 0x8a4a1a, glow: 0xff9a3a, letter: 'D' },
   };
   world.addPerk(PERKS.quick, 8.4, -8.5);
   world.addPerk(PERKS.wind, -8.4, 8.5);
@@ -97,7 +97,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     G.lastKill.copy(z.root.position);
     if (z.elite) {
       addPoints(500); spawnDrop((['max', 'x2', 'insta', 'nuke'] as DropId[])[Math.floor(Math.random() * 4)], world.roomAt(z.root.position.x, z.root.position.z) ? z.root.position : player.pos);
-      banner('LE BOUCHER EST TOMBÉ', '+500', 3); sfx.roar(true);
+      banner('THE BUTCHER HAS FALLEN', '+500', 3); sfx.roar(true);
     }
     if (world.roomAt(z.root.position.x, z.root.position.z)) later(() => world.addBlood(z.root.position.x + (Math.random() - 0.5) * 0.6, z.root.position.z + (Math.random() - 0.5) * 0.6), 500);
   };
@@ -406,10 +406,10 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
 
   // ---------- Power-ups ----------
   const DROPS: Record<DropId, { label: string; color: number }> = {
-    max:   { label: 'MUNITIONS MAX', color: 0x4fc3f7 },
+    max:   { label: 'MAX AMMO', color: 0x4fc3f7 },
     x2:    { label: 'DOUBLE POINTS', color: 0xffd54f },
-    insta: { label: 'MORT INSTANTANÉE', color: 0xef5350 },
-    nuke:  { label: 'DÉFLAGRATION', color: 0xff9800 },
+    insta: { label: 'INSTA-KILL', color: 0xef5350 },
+    nuke:  { label: 'NUKE', color: 0xff9800 },
   };
   const dropGeo = new THREE.OctahedronGeometry(0.35);
   function maybeDrop(pos: THREE.Vector3) {
@@ -460,8 +460,8 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     G.eliteAt = Math.floor(G.toSpawn * 0.6);
     hud.set({ round: String(G.round), roundFlash: true });
     later(() => hud.set({ roundFlash: false }), 1400);
-    if (G.dogRound) { banner('MANCHE ' + G.round, 'Les chiens sont lâchés', 3.5); sfx.nuke(); }
-    else banner('MANCHE ' + G.round, G.round === 1 ? 'Ils arrivent' : '', 3);
+    if (G.dogRound) { banner('ROUND ' + G.round, 'The dogs are loose', 3.5); sfx.nuke(); }
+    else banner('ROUND ' + G.round, G.round === 1 ? 'They are coming' : '', 3);
     sfx.roundStart();
   }
   function spawnElite(p: THREE.Vector3) {
@@ -473,7 +473,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     fxBoom(p.clone().setY(0.5), 2.5, 0xff4a3a);
     sfx.thunder(); later(() => sfx.roar(), 500);
     player.shake = Math.max(player.shake, 0.8);
-    banner('LE BOUCHER', 'Un élite approche', 3);
+    banner('THE BUTCHER', 'An elite approaches', 3);
     return z;
   }
   zombies.onSlam = z => {
@@ -526,7 +526,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
           G.toSpawn--; G.spawnT = Math.max(0.5, 2.2 - G.round * 0.12);
         }
       } else if (zombies.aliveCount() === 0 && !G.elitePending) {
-        G.inRound = false; G.breakT = 8; sfx.roundEnd(); banner('MANCHE ' + G.round + ' SURVÉCUE', 'Préparez-vous', 4);
+        G.inRound = false; G.breakT = 8; sfx.roundEnd(); banner('ROUND ' + G.round + ' SURVIVED', 'Get ready', 4);
         if (G.dogRound) spawnDrop('max', world.roomAt(G.lastKill.x, G.lastKill.z) ? G.lastKill : player.pos);
       }
     } else { G.breakT -= dt; if (G.breakT <= 0) startRound(); }
@@ -554,27 +554,27 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     if (!it) return '';
     if (it.kind === 'wall') {
       const d = it.o.def, own = G.inv.find(w => w.def.id === d.id);
-      return own ? `<b>F</b> — Munitions ${d.name} <b>[${d.ammo}]</b>` : `<b>F</b> — Acheter ${d.name} <b>[${d.cost}]</b>`;
+      return own ? `<b>F</b> — Ammo ${d.name} <b>[${d.ammo}]</b>` : `<b>F</b> — Buy ${d.name} <b>[${d.cost}]</b>`;
     }
-    if (it.kind === 'door') return `<b>F</b> — Ouvrir l'accès à l'Entrepôt <b>[${it.o.cost}]</b>`;
-    if (it.kind === 'perk') return G.perks.has(it.o.id) ? `${it.o.name} — acquis` : `<b>F</b> — ${it.o.name} <b>[${it.o.cost}]</b><small>${it.o.desc}</small>`;
-    if (it.kind === 'window') return `Maintenir <b>F</b> — Reconstruire la barricade`;
+    if (it.kind === 'door') return `<b>F</b> — Open the way to the Warehouse <b>[${it.o.cost}]</b>`;
+    if (it.kind === 'perk') return G.perks.has(it.o.id) ? `${it.o.name} — owned` : `<b>F</b> — ${it.o.name} <b>[${it.o.cost}]</b><small>${it.o.desc}</small>`;
+    if (it.kind === 'window') return `Hold <b>F</b> — Rebuild the barricade`;
     if (it.kind === 'trap') {
       const t = it.o;
-      if (t.requires && !t.requires()) return `${t.name}<small>${t.reqMsg || 'Indisponible'}</small>`;
-      if (t.state === 'active') return `${t.name} — actif <b>${Math.ceil(t.t)}s</b>`;
-      if (t.state === 'cooldown') return `${t.name} — recharge <b>${Math.ceil(t.t)}s</b>`;
-      return `<b>F</b> — Activer ${t.name} <b>[${t.cost}]</b>`;
+      if (t.requires && !t.requires()) return `${t.name}<small>${t.reqMsg || 'Unavailable'}</small>`;
+      if (t.state === 'active') return `${t.name} — active <b>${Math.ceil(t.t)}s</b>`;
+      if (t.state === 'cooldown') return `${t.name} — cooling down <b>${Math.ceil(t.t)}s</b>`;
+      return `<b>F</b> — Activate ${t.name} <b>[${t.cost}]</b>`;
     }
     if (it.kind === 'pap') {
       const P = G.pap;
-      if (P.state === 'working') return `Amélioration en cours…`;
-      if (P.state === 'ready') return `<b>F</b> — Récupérer ${P.w!.def.name}`;
+      if (P.state === 'working') return `Upgrading…`;
+      if (P.state === 'ready') return `<b>F</b> — Take ${P.w!.def.name}`;
       const w = curW(); if (!w || w.inMachine) return '';
-      if (w.lvl >= 3) return `Pack-à-Punch — ${w.def.name} est au niveau maximum`;
-      return `<b>F</b> — Pack-à-Punch niveau ${['I', 'II', 'III'][w.lvl]} <b>[${PAP_COST[w.lvl]}]</b><small>${w.lvl === 2 ? 'Dégâts ×4,5 · munitions Foudre' : w.lvl === 1 ? 'Dégâts ×3 · cadence +15 %' : 'Dégâts ×2 · chargeur +50 %'}</small>`;
+      if (w.lvl >= 3) return `Pack-a-Punch — ${w.def.name} is at max level`;
+      return `<b>F</b> — Pack-a-Punch level ${['I', 'II', 'III'][w.lvl]} <b>[${PAP_COST[w.lvl]}]</b><small>${w.lvl === 2 ? 'Damage ×4.5 · Lightning rounds' : w.lvl === 1 ? 'Damage ×3 · fire rate +15%' : 'Damage ×2 · magazine +50%'}</small>`;
     }
-    return G.box.state === 'ready' ? `<b>F</b> — Prendre ${G.box.def!.name}` : `<b>F</b> — Caisse mystère <b>[${world.box.cost}]</b><small>Arme aléatoire</small>`;
+    return G.box.state === 'ready' ? `<b>F</b> — Take ${G.box.def!.name}` : `<b>F</b> — Mystery box <b>[${world.box.cost}]</b><small>Random weapon</small>`;
   }
   function interact(it: Interact | null) {
     if (!it) return;
@@ -683,7 +683,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
       if (G.perks.has('wind')) {
         G.perks.clear(); renderPerks(); player.maxHp = 100; player.hp = 100; player.invuln = 3; player.fast = false;
         for (const z of zombies.list) if (!z.dead && !z.elite && d2(z.root.position, player.pos) < 4) zombies.kill(z, false);
-        banner('PHÉNIX TONIC', 'Atouts perdus', 2.5);
+        banner('PHOENIX TONIC', 'Perks lost', 2.5);
       } else gameOver();
     }
   }
@@ -716,7 +716,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   if (fp && !fp.allowsFeature('pointer-lock')) lockFailed();
   on(document, 'fullscreenchange', () => {
     if (!document.fullscreenElement && G.state === 'play' && !G.paused) pause();
-    hud.set({ fsLabel: document.fullscreenElement ? 'QUITTER LE PLEIN ÉCRAN' : 'PLEIN ÉCRAN' });
+    hud.set({ fsLabel: document.fullscreenElement ? 'EXIT FULLSCREEN' : 'FULLSCREEN' });
   });
   canvas.style.cursor = 'none';
   let started = false;
@@ -728,7 +728,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   function pause() {
     if (G.state !== 'play' || G.paused) return;
     G.paused = true; G.pauseAt = performance.now(); G.mouseDown = false; player.ads = false; player.keys = {};
-    hud.set({ paused: true, pauseStats: `Manche ${G.round} · ${G.kills} éliminations · ${G.points} points` });
+    hud.set({ paused: true, pauseStats: `Round ${G.round} · ${G.kills} kills · ${G.points} points` });
     if (document.pointerLockElement) document.exitPointerLock();
   }
   function resume() { hud.set({ paused: false }); G.paused = false; clock.getDelta(); lock(); }
@@ -835,10 +835,10 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     const patch: Partial<HudState> = { points: G.points };
     if (w) {
       const low = w.mag <= Math.ceil(w.def.mag * 0.25);
-      patch.wname = w.inMachine ? 'DANS LA MACHINE' : w.def.name;
+      patch.wname = w.inMachine ? 'IN THE MACHINE' : w.def.name;
       patch.wcolor = w.def.pap ? hex(w.def.tint!) : '';
       patch.mag = String(w.mag); patch.res = '/ ' + w.reserve; patch.magLow = low;
-      patch.reloadHint = G.reloading ? 'RECHARGEMENT…' : (w.mag === 0 && w.reserve === 0 ? 'PLUS DE MUNITIONS' : (low ? '[R] RECHARGER' : ''));
+      patch.reloadHint = G.reloading ? 'RELOADING…' : (w.mag === 0 && w.reserve === 0 ? 'NO AMMO' : (low ? '[R] RELOAD' : ''));
     }
     patch.vignette = Math.min(0.95, (1 - player.hp / player.maxHp) * 1.3);
     patch.crossOpacity = player.ads || player.sprinting ? 0 : 1;

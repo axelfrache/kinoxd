@@ -8,18 +8,18 @@ export function StartScreen({ hud, game }: P) {
   return (
     <div id="start" className={'overlay' + (hidden ? ' hidden' : '')} onClick={() => { if (ready) game()?.start(); }}>
       <div className="card">
-        <h1>LA DERNIÈRE<br />NUIT</h1>
-        <p>Tenez le plus de manches possible. Barricadez les fenêtres, achetez des armes au mur, ouvrez la porte vers l'entrepôt.</p>
+        <h1>KINOXD</h1>
+        <p>Survive as many rounds as you can. Barricade the windows, buy weapons off the walls, open the door to the warehouse.</p>
         <div className="keys">
-          <b>ZQSD / WASD</b><span>Se déplacer · Maj sprint · Espace saut</span>
-          <b>Clic G / D</b><span>Tirer / Viser</span>
-          <b>R</b><span>Recharger</span>
+          <b>WASD / ZQSD</b><span>Move · Shift sprint · Space jump</span>
+          <b>Left / Right click</b><span>Shoot / Aim</span>
+          <b>R</b><span>Reload</span>
           <b>G</b><span>Grenade</span>
-          <b>C</b><span>S'accroupir · glissade pendant le sprint</span>
-          <b>V</b><span>Couteau</span>
-          <b>F</b><span>Acheter · maintenir pour barricader</span>
-          <b>1 / 2 · Molette</b><span>Changer d'arme</span>
-          <b>Flèches</b><span>Tourner la caméra (secours)</span>
+          <b>C</b><span>Crouch · slide while sprinting</span>
+          <b>V</b><span>Knife</span>
+          <b>F</b><span>Buy · hold to barricade</span>
+          <b>1 / 2 · Wheel</b><span>Switch weapon</span>
+          <b>Arrows</b><span>Turn the camera (fallback)</span>
         </div>
         <div className="cta" id="cta">{cta}</div>
       </div>
@@ -35,20 +35,20 @@ export function PauseMenu({ hud, game }: P) {
       <div className="card">
         <h2>PAUSE</h2>
         <div className="pauseBtns">
-          <button className="btn" onClick={() => game()?.resume()}>REPRENDRE</button>
-          <button className="btn" onClick={() => game()?.restart()}>RECOMMENCER</button>
+          <button className="btn" onClick={() => game()?.resume()}>RESUME</button>
+          <button className="btn" onClick={() => game()?.restart()}>RESTART</button>
           <button className="btn" onClick={() => game()?.toggleFullscreen()}>{fsLabel}</button>
         </div>
-        <label className="sensLabel">SENSIBILITÉ SOURIS <span id="sensVal">{sens.toFixed(1)}</span>
+        <label className="sensLabel">MOUSE SENSITIVITY <span id="sensVal">{sens.toFixed(1)}</span>
           <input id="sens" type="range" min="0.2" max="3" step="0.1" value={sens} onChange={e => game()?.setSens(+e.target.value)} />
         </label>
         <div className="keys">
-          <b>ZQSD / WASD</b><span>Se déplacer · Maj sprint · Espace saut</span>
-          <b>Clic G / D</b><span>Tirer / Viser</span>
-          <b>R · V · G</b><span>Recharger · Couteau · Grenade</span>
-          <b>C</b><span>Accroupi · glissade en sprint</span>
-          <b>F</b><span>Acheter · pièges · Pack-à-Punch</span>
-          <b>Échap</b><span>Pause</span>
+          <b>WASD / ZQSD</b><span>Move · Shift sprint · Space jump</span>
+          <b>Left / Right click</b><span>Shoot / Aim</span>
+          <b>R · V · G</b><span>Reload · Knife · Grenade</span>
+          <b>C</b><span>Crouch · slide while sprinting</span>
+          <b>F</b><span>Buy · traps · Pack-a-Punch</span>
+          <b>Esc</b><span>Pause</span>
         </div>
         <p>{stats}</p>
       </div>
@@ -61,16 +61,16 @@ export function GameOver({ hud, game }: P) {
   return (
     <div id="over" className={'overlay' + (visible ? '' : ' hidden')} onClick={() => game()?.restart()}>
       <div className="card">
-        <h1>VOUS ÊTES<br />MORT</h1>
+        <h1>YOU<br />DIED</h1>
         <div className="stats">
           {st && <>
-            <div>MANCHES<b>{st.rounds}</b></div>
-            <div>ÉLIMINATIONS<b>{st.kills}</b></div>
-            <div>TIRS À LA TÊTE<b>{st.heads}</b></div>
+            <div>ROUNDS<b>{st.rounds}</b></div>
+            <div>KILLS<b>{st.kills}</b></div>
+            <div>HEADSHOTS<b>{st.heads}</b></div>
             <div>POINTS<b>{st.points}</b></div>
           </>}
         </div>
-        <div className="cta">CLIQUER POUR REJOUER</div>
+        <div className="cta">CLICK TO PLAY AGAIN</div>
       </div>
     </div>
   );

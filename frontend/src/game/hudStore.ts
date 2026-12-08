@@ -42,8 +42,8 @@ export interface HudState {
 }
 
 const initial: HudState = {
-  phase: 'menu', ready: false, cta: 'CHARGEMENT…', startHidden: false, paused: false, pauseStats: '',
-  overVisible: false, stats: null, fsLabel: 'PLEIN ÉCRAN', sens: 1,
+  phase: 'menu', ready: false, cta: 'LOADING…', startHidden: false, paused: false, pauseStats: '',
+  overVisible: false, stats: null, fsLabel: 'FULLSCREEN', sens: 1,
   points: 500, pops: [], round: '', roundFlash: false, perks: [], nades: 0,
   wname: '', wcolor: '', mag: '', res: '', magLow: false, reloadHint: '',
   vignette: 0, crossOpacity: 1, crossGap: 8, prompt: '', bossPct: null, powers: [],

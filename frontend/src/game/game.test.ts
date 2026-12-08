@@ -27,11 +27,11 @@ describe('collideCircle', () => {
   });
 });
 
-describe('Pack-à-Punch', () => {
+describe('Pack-a-Punch', () => {
   it('scales damage, magazine and reserve per level', () => {
     const base = WEAPONS.smg;
     const l1 = papDef(base, 1), l3 = papDef(base, 3);
-    expect(l1.name).toBe('FRELON I');
+    expect(l1.name).toBe('HORNET I');
     expect(l1.dmg).toBe(base.dmg * 2);
     expect(l1.mag).toBe(Math.round(base.mag * 1.5));
     expect(l1.reserve).toBe(base.reserve * 2);
