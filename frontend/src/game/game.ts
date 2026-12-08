@@ -806,6 +806,8 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   const clock = new THREE.Clock();
   const HIP = new THREE.Vector3(0.17, -0.15, -0.3), vmPos = HIP.clone();
   let adsK = 0; // 0 = hip, 1 = fully aimed
+  let sprintK = 0; // 0 = weapon up, 1 = full sprint pose
+  const SPRINT_IN = 0.18, SPRINT_OUT = 0.14, SPRINT_FIRE_MAX = 0.25;
   function updateViewModel(dt: number) {
     const vm = G.vm; if (!vm) return;
     const cw = curW(); vm.visible = !(cw && cw.inMachine);
@@ -815,7 +817,16 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     const bobA = player.moving ? (player.ads ? 0.15 : 1) : 0;
     vm.position.set(vmPos.x + Math.cos(player.bob * 0.5) * 0.012 * bobA, vmPos.y + Math.abs(Math.sin(player.bob * 0.5)) * 0.012 * bobA, vmPos.z + kick * 0.06);
     vm.rotation.set(kick * 0.25, 0, 0);
-    if (player.sprinting) { vm.rotation.y = 0.6; vm.rotation.x = -0.3; vm.position.x -= 0.05; }
+    if (sprintK > 0) {
+      // Weapon carried across the chest, muzzle up and to the left, with a running figure-eight sway.
+      const e = sprintK * sprintK * (3 - 2 * sprintK), ph = player.bob * 0.5;
+      vm.position.x += (-0.03 + Math.sin(ph) * 0.025) * e;
+      vm.position.y += (-0.03 - Math.abs(Math.cos(ph)) * 0.02) * e;
+      vm.position.z += 0.03 * e;
+      vm.rotation.x += (0.18 + Math.sin(ph * 2) * 0.04) * e;
+      vm.rotation.y += 0.55 * e;
+      vm.rotation.z += (0.45 + Math.sin(ph) * 0.07) * e;
+    }
     if (player.slideT > 0) { vm.rotation.z = 0.35; vm.position.x -= 0.04; vm.position.y -= 0.02; }
     nadeVm.visible = G.throwT > 0;
     if (G.throwT > 0) {
@@ -852,7 +863,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
       patch.reloadHint = G.reloading ? 'RELOADING…' : (w.mag === 0 && w.reserve === 0 ? 'NO AMMO' : (low ? '[R] RELOAD' : ''));
     }
     patch.vignette = Math.min(0.95, (1 - player.hp / player.maxHp) * 1.3);
-    patch.crossOpacity = player.ads || player.sprinting ? 0 : 1;
+    patch.crossOpacity = player.ads ? 0 : 1 - sprintK;
     patch.crossGap = 6 + ((w ? w.def.spread : 0) * (player.moving ? 1.5 : 1) + G.bloom) * 380;
     patch.nades = G.nades;
     patch.prompt = promptFor(G.interact);
@@ -879,9 +890,13 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
       }
       const w = curW();
       edgeTurn(dt);
-      if (w && (G.clicked || (w.def.auto && G.mouseDown))) fire();
-      G.clicked = false;
+      player.firing = G.mouseDown || G.clicked;
       player.update(dt, world.colliders, zombies.list);
+      // Sprint-out: the weapon has to be raised before it can fire; a click made while sprinting is kept until then.
+      sprintK = player.sprinting ? Math.min(1, sprintK + dt / SPRINT_IN) : Math.max(0, sprintK - dt / SPRINT_OUT);
+      const raised = sprintK <= SPRINT_FIRE_MAX;
+      if (w && raised && (G.clicked || (w.def.auto && G.mouseDown))) fire();
+      if (raised) G.clicked = false;
       zombies.update(dt, player, onZombieHit);
       world.update(dt, G.time);
       G.interact = findInteract(); updateRepair(dt);
