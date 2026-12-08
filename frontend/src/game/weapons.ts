@@ -183,28 +183,19 @@ const gripSpec = (def: WeaponDef): GripSpec =>
 const boxPoint = (gb: THREE.Box3, f: number, v: number) =>
   new THREE.Vector3((gb.min.x + gb.max.x) / 2, gb.max.y - v * (gb.max.y - gb.min.y), gb.min.z + f * (gb.max.z - gb.min.z));
 
-/**
- * Model axes (barrel -Z, top +Y) → the hand socket of the kit characters, where the barrel runs along -X and
- * the top along +Z, then pitched down so the gun follows the forearm of the "Idle_Gun" / "Run_Gun" poses.
- */
-export const HELD_PITCH = -0.5;
-const HELD_FRAME = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), HELD_PITCH).multiply(
-  new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
-    new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0))));
-
 /** One-handed weapons: held further out in first person, a single hand on the grip. */
 export const oneHanded = (def: WeaponDef) => ['pistol', 'magnum', 'raygun'].includes(def.id);
 
 /**
  * A weapon model for another player's avatar: the same model as in first person, scaled to a
- * 1.8 m body, with the grip at the origin, in the frame of the Zombie Apocalypse Kit characters' hand socket.
+ * 1.8 m body, with the grip at the origin (barrel toward -Z, top toward +Y, like the camera).
+ * The avatar aims it along the player's view each frame.
  */
 export function heldModel(def: WeaponDef) {
   const gun = gunModel(def), gb = (gun.userData.gunBox as THREE.Box3 | undefined) ?? (gun.userData.box as THREE.Box3);
   const [gf, gv] = gripSpec(def).grip;
   gun.position.copy(boxPoint(gb, gf, gv)).negate();
   const g = new THREE.Group(); g.add(gun);
-  g.quaternion.copy(HELD_FRAME);
   g.scale.setScalar(oneHanded(def) ? 1.5 : 1.25);                // chunky stylised bodies with big hands: real sizes look like toys
   const holder = new THREE.Group(); holder.add(g);
   return holder;

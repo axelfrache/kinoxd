@@ -8,12 +8,14 @@ import { WEAPONS, heldModel, papDef } from './weapons';
 const PROPS = ['Axe', 'Guitar', 'Knife', 'Pistol', 'Rifle', 'Shotgun', 'SMG', 'Spear', 'WoodenBat_Barbed', 'WoodenBat_Saw'];
 const HEIGHT = 1.8;
 const STATE_COLOR = ['#f2efe6', '#ffb347', '#ff5a4a'];
+const MAX_AIM_PITCH = 0.7;
+const _aim = new THREE.Quaternion(), _hand = new THREE.Quaternion(), _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 export interface Avatar {
   id: number; name: string; root: THREE.Group; mixer: THREE.AnimationMixer;
   acts: Record<string, THREE.AnimationAction>; cur: string; hand: THREE.Group; held: THREE.Object3D | null; heldKey: string;
   label: THREE.Sprite; labelCtx: CanvasRenderingContext2D; labelTex: THREE.CanvasTexture;
-  target: THREE.Vector3; yaw: number; snap: PeerSnap | null; shownState: number;
+  target: THREE.Vector3; yaw: number; pitch: number; snap: PeerSnap | null; shownState: number;
 }
 
 function drawLabel(a: Pick<Avatar, 'labelCtx' | 'labelTex' | 'name'>, state: number) {
@@ -75,7 +77,7 @@ export class Avatars {
     label.scale.set(2.0, 0.25, 1); label.position.y = HEIGHT + 0.35; root.add(label);
 
     const a: Avatar = { id, name, root, mixer, acts, cur: '', hand, held: null, heldKey: '', label, labelCtx, labelTex,
-      target: new THREE.Vector3(0, 0, 3), yaw: 0, snap: null, shownState: 0 };
+      target: new THREE.Vector3(0, 0, 3), yaw: 0, pitch: 0, snap: null, shownState: 0 };
     drawLabel(a, 0);
     root.visible = false; // until the first state arrives
     this.scene.add(root); this.list.set(id, a);
@@ -114,6 +116,18 @@ export class Avatars {
     a.cur = name;
   }
 
+  /**
+   * The weapon stays in the hand, but the kit's gun animations don't point the hand forward,
+   * so the gun is turned to aim where the player looks (body yaw + view pitch) instead of following the bone.
+   */
+  private aim(a: Avatar) {
+    if (!a.held?.visible || !a.root.visible) return;
+    a.hand.updateWorldMatrix(true, false);
+    a.hand.getWorldQuaternion(_hand);
+    _aim.setFromEuler(_euler.set(a.pitch, a.root.rotation.y - Math.PI, 0));
+    a.held.quaternion.copy(_hand.invert().multiply(_aim));
+  }
+
   update(dt: number) {
     const k = Math.min(1, dt * 12);
     for (const a of this.list.values()) {
@@ -126,6 +140,8 @@ export class Avatars {
         a.label.visible = true;
       }
       a.mixer.update(dt);
+      if (s) a.pitch += (THREE.MathUtils.clamp(s.pt ?? 0, -MAX_AIM_PITCH, MAX_AIM_PITCH) - a.pitch) * k;
+      this.aim(a);
     }
   }
 }

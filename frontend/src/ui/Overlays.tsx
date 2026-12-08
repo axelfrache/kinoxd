@@ -11,77 +11,133 @@ export interface LobbyActions {
 }
 
 const NAME_KEY = 'kinoxd.name';
+const MAX_PLAYERS = 4;
 
-/** Co-op: create a room or join one with its code, then wait in the lobby for the host to start. */
-function Multiplayer({ lobby, actions }: { lobby: LobbyState; actions: LobbyActions }) {
+const CONTROLS: [string, string][] = [
+  ['WASD / ZQSD', 'Move'], ['Shift', 'Sprint'], ['Space', 'Jump'], ['C', 'Crouch · slide while sprinting'],
+  ['Left click', 'Shoot'], ['Right click', 'Aim'], ['R', 'Reload'], ['1 / 2 · Wheel', 'Switch weapon'],
+  ['V', 'Knife'], ['G', 'Grenade'], ['F', 'Buy · hold to barricade · revive'], ['Esc', 'Pause'],
+];
+
+function ModeCard({ mode, onPlay }: { mode: GameMode; onPlay: () => void }) {
+  const m = MODES[mode];
+  const facts = mode === 'hell'
+    ? [`Start at round ${m.startRound}`, `Up to ${m.maxAlive} zombies`, 'No perks']
+    : ['Start at round 1', 'Perks & Pack-a-Punch', 'Classic difficulty curve'];
+  return (
+    <button className={'modeCard ' + mode} onClick={onPlay}>
+      <span className="modeName">{m.label}</span>
+      <ul>{facts.map(f => <li key={f}>{f}</li>)}</ul>
+      <span className="modeGo">PLAY</span>
+    </button>
+  );
+}
+
+/** Co-op: create a room or join one with its code. */
+function CoopSetup({ lobby, actions }: { lobby: LobbyState; actions: LobbyActions }) {
   const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? '');
   const [code, setCode] = useState('');
+  const [mode, setMode] = useState<GameMode>('classic');
   const keep = (v: string) => { setName(v); localStorage.setItem(NAME_KEY, v); };
   const busy = lobby.status === 'connecting';
-
-  if (lobby.status === 'lobby') {
-    const host = lobby.you === lobby.host;
-    return (
-      <div className="lobby">
-        <div className="lobbyCode">ROOM <b>{lobby.code}</b><small>{MODES[lobby.mode].label} · share this code with your friends</small></div>
-        <ul className="lobbyPlayers">
-          {lobby.players.map(p => <li key={p.id}>{p.name}{p.id === lobby.host && <small> HOST</small>}{p.id === lobby.you && <small> YOU</small>}</li>)}
-        </ul>
-        <div className="modes">
-          {host ? <button className="btn mode" onClick={actions.start}>START<small>{lobby.players.length} / 4 players</small></button>
-            : <div className="lobbyWait">Waiting for the host to start…</div>}
-          <button className="btn mode" onClick={actions.leave}>LEAVE</button>
-        </div>
-      </div>
-    );
-  }
+  const join = () => { if (code.length === 4 && !busy) actions.join(code, name); };
   return (
-    <div className="mp">
-      <div className="mpTitle">CO-OP · 2 to 4 players</div>
-      <input className="mpInput" placeholder="Your name" maxLength={16} value={name} onChange={e => keep(e.target.value)} />
-      <div className="mpRow">
-        <button className="btn small" disabled={busy} onClick={() => actions.create(name, 'classic')}>CREATE · CLASSIC</button>
-        <button className="btn small hell" disabled={busy} onClick={() => actions.create(name, 'hell')}>CREATE · HELL</button>
+    <div className="coop">
+      <label className="field">
+        <span>Your name</span>
+        <input placeholder="Survivor" maxLength={16} value={name} onChange={e => keep(e.target.value)} />
+      </label>
+      <div className="coopCols">
+        <section>
+          <h3>Host a game</h3>
+          <div className="modePick" role="radiogroup" aria-label="Mode">
+            {(['classic', 'hell'] as const).map(m => (
+              <button key={m} role="radio" aria-checked={mode === m} className={m + (mode === m ? ' on' : '')} onClick={() => setMode(m)}>
+                {MODES[m].label}<small>{m === 'hell' ? `Round ${MODES.hell.startRound} · no perks` : 'Round 1 · perks'}</small>
+              </button>
+            ))}
+          </div>
+          <button className="btn solid" disabled={busy} onClick={() => actions.create(name, mode)}>CREATE ROOM</button>
+        </section>
+        <section>
+          <h3>Join a game</h3>
+          <form className="joinRow" onSubmit={e => { e.preventDefault(); join(); }}>
+            <input className="codeInput" placeholder="CODE" maxLength={4} value={code} aria-label="Room code"
+              onChange={e => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} />
+            <button className="btn solid" type="submit" disabled={busy || code.length !== 4}>JOIN</button>
+          </form>
+          <p className="hint">Ask the host for the 4-letter room code. Everyone needs to be in the room before the game starts.</p>
+        </section>
       </div>
-      <div className="mpRow">
-        <input className="mpInput code" placeholder="CODE" maxLength={4} value={code} onChange={e => setCode(e.target.value.toUpperCase())} />
-        <button className="btn small" disabled={busy || code.length !== 4} onClick={() => actions.join(code, name)}>JOIN</button>
+      {busy && <div className="status">Connecting…</div>}
+      {lobby.error && <div className="status error">{lobby.error}</div>}
+    </div>
+  );
+}
+
+/** Waiting room: code to share, player slots, start (host) or wait. */
+function Lobby({ lobby, actions }: { lobby: LobbyState; actions: LobbyActions }) {
+  const [copied, setCopied] = useState(false);
+  const host = lobby.you === lobby.host;
+  const copy = () => { navigator.clipboard?.writeText(lobby.code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }, () => {}); };
+  const slots = Array.from({ length: MAX_PLAYERS }, (_, i) => lobby.players[i]);
+  return (
+    <div className="lobby">
+      <div className={'lobbyMode ' + lobby.mode}>{MODES[lobby.mode].label}</div>
+      <button className="roomCode" onClick={copy} title="Copy the code">
+        <small>ROOM CODE</small>
+        <b>{lobby.code}</b>
+        <small>{copied ? 'Copied!' : 'Click to copy · share it with your friends'}</small>
+      </button>
+      <ul className="slots">
+        {slots.map((p, i) => p
+          ? <li key={p.id} className={p.id === lobby.you ? 'me' : ''}>
+              <span className="slotNum">{i + 1}</span><span className="slotName">{p.name}</span>
+              <span className="tags">{p.id === lobby.host && <em>HOST</em>}{p.id === lobby.you && <em className="you">YOU</em>}</span>
+            </li>
+          : <li key={'empty' + i} className="empty"><span className="slotNum">{i + 1}</span><span className="slotName">Waiting for a player…</span></li>)}
+      </ul>
+      <div className="lobbyActions">
+        <button className="btn ghost" onClick={actions.leave}>LEAVE</button>
+        {host
+          ? <button className="btn solid" onClick={actions.start}>START · {lobby.players.length}/{MAX_PLAYERS}</button>
+          : <div className="status">Waiting for the host to start…</div>}
       </div>
-      {lobby.error && <div className="mpError">{lobby.error}</div>}
     </div>
   );
 }
 
 export function StartScreen({ hud, game, lobby, actions }: P & { lobby: LobbyState; actions: LobbyActions }) {
   const hidden = useHud(hud, s => s.startHidden), cta = useHud(hud, s => s.cta), ready = useHud(hud, s => s.ready);
+  const [tab, setTab] = useState<'solo' | 'coop'>('solo');
+  const [showKeys, setShowKeys] = useState(false);
   const play = (mode: GameMode) => { if (ready) game()?.start(mode); };
+  const inLobby = lobby.status === 'lobby' || lobby.status === 'started';
   return (
     <div id="start" className={'overlay' + (hidden ? ' hidden' : '')}>
-      <div className="card">
-        <h1>KINOXD</h1>
-        <p>Survive as many rounds as you can. Barricade the windows, buy weapons off the walls, open the door to the warehouse.</p>
-        <div className="keys">
-          <b>WASD / ZQSD</b><span>Move · Shift sprint · Space jump</span>
-          <b>Left / Right click</b><span>Shoot / Aim</span>
-          <b>R</b><span>Reload</span>
-          <b>G</b><span>Grenade</span>
-          <b>C</b><span>Crouch · slide while sprinting</span>
-          <b>V</b><span>Knife</span>
-          <b>F</b><span>Buy · hold to barricade</span>
-          <b>1 / 2 · Wheel</b><span>Switch weapon</span>
-          <b>Arrows</b><span>Turn the camera (fallback)</span>
-        </div>
-        {ready && lobby.status !== 'lobby' && lobby.status !== 'started' && (
-          <div className="modes">
-            <button className="btn mode" onClick={() => play('classic')}>
-              {MODES.classic.label}<small>Start at round 1 · perks available</small>
-            </button>
-            <button className="btn mode hell" onClick={() => play('hell')}>
-              {MODES.hell.label}<small>Start at round {MODES.hell.startRound} · up to {MODES.hell.maxAlive} zombies · no perks</small>
-            </button>
-          </div>
-        )}
-        {ready ? <Multiplayer lobby={lobby} actions={actions} /> : <div className="cta" id="cta">{cta}</div>}
+      <div className="menu">
+        <header className="brand">
+          <h1>KINOXD</h1>
+          <p>Hold the line. Barricade the windows, buy weapons off the walls, and survive as many rounds as you can.</p>
+        </header>
+
+        {!ready ? <div className="loading"><i />{cta}</div> : inLobby ? <Lobby lobby={lobby} actions={actions} /> : <>
+          <nav className="tabs" role="tablist">
+            <button role="tab" aria-selected={tab === 'solo'} className={tab === 'solo' ? 'on' : ''} onClick={() => setTab('solo')}>SOLO</button>
+            <button role="tab" aria-selected={tab === 'coop'} className={tab === 'coop' ? 'on' : ''} onClick={() => setTab('coop')}>CO-OP<small>2–4 players</small></button>
+          </nav>
+          {tab === 'solo'
+            ? <div className="soloModes">
+                <ModeCard mode="classic" onPlay={() => play('classic')} />
+                <ModeCard mode="hell" onPlay={() => play('hell')} />
+              </div>
+            : <CoopSetup lobby={lobby} actions={actions} />}
+        </>}
+
+        <footer className="menuFoot">
+          <button className="linkBtn" onClick={() => setShowKeys(v => !v)}>{showKeys ? 'Hide controls' : 'Show controls'}</button>
+          {showKeys && <div className="controls">{CONTROLS.map(([k, v]) => <div key={k}><kbd>{k}</kbd><span>{v}</span></div>)}</div>}
+        </footer>
       </div>
     </div>
   );

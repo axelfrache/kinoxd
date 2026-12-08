@@ -926,7 +926,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     netAcc += dt; if (netAcc < 1 / NET_HZ) return; netAcc = 0;
     const w = curW();
     const a: PeerAnim = player.crouching ? 3 : !player.moving ? 0 : player.sprinting ? 2 : 1;
-    send('all', { k: 'pl', s: { p: v3(player.pos), yaw: r2(player.yaw), m: w && !w.inMachine ? w.base.id : '', l: w ? w.lvl : 0, a, st: life.st, pts: G.points, kills: G.kills } });
+    send('all', { k: 'pl', s: { p: v3(player.pos), yaw: r2(player.yaw), pt: r2(player.pitch), m: w && !w.inMachine ? w.base.id : '', l: w ? w.lvl : 0, a, st: life.st, pts: G.points, kills: G.kills } });
     if (isHost) send('all', { k: 'snap', r: G.round, ir: G.inRound, dog: G.dogRound, w: world.windows.map(wi => wi.count), z: zombies.snapshot() });
   }
   function pause() {
