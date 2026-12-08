@@ -1,0 +1,256 @@
+import * as THREE from 'three';
+import { collideCircle, type World, type GameWindow } from './world';
+import { A, instance, type ModelKey } from './assets';
+import type { Sfx } from './audio';
+import type { Player } from './player';
+
+interface ZType { model: ModelKey; h: number; hp: number; spd: number; dmg: number; w: number; dog?: boolean }
+const TYPES: Record<string, ZType> = {
+  basic:  { model: 'zBasic',  h: 1.85, hp: 1,   spd: 1,    dmg: 45, w: 0.62 },
+  arm:    { model: 'zArm',    h: 1.85, hp: 1,   spd: 1,    dmg: 45, w: 0.62 },
+  chubby: { model: 'zChubby', h: 1.95, hp: 1.7, spd: 0.8,  dmg: 60, w: 0.9 },
+  rib:    { model: 'zRib',    h: 1.72, hp: 0.7, spd: 1.2,  dmg: 40, w: 0.5 },
+  dog:    { model: 'dog',     h: 0.95, hp: 1,   spd: 1,    dmg: 30, w: 0.45, dog: true },
+  elite:  { model: 'zChubby', h: 2.9,  hp: 1,   spd: 1,    dmg: 70, w: 1.35 },
+};
+const ANIM = {
+  walk: ['Walk'], run: ['Run_Arms', 'Run'], attack: ['Punch', 'Idle_Attack', 'Run_Attack', 'Attack'],
+  break: ['Idle_Attack', 'Punch', 'Idle'], death: ['Death'], hit: ['HitReact', 'HitReact_Left'], idle: ['Idle'],
+};
+type AnimKey = keyof typeof ANIM;
+const scaleCache: Record<string, number> = {};
+const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+const R = 0.35, tmp = new THREE.Vector3();
+
+export interface KillOpts { shock?: boolean; burn?: boolean; fling?: THREE.Vector3 | null; head?: boolean; noPoints?: boolean; pts?: number }
+type ZMat = THREE.MeshLambertMaterial;
+
+export interface Zombie {
+  type: string; ty: ZType; root: THREE.Group; obj: THREE.Object3D; mixer: THREE.AnimationMixer;
+  acts: Partial<Record<AnimKey, THREE.AnimationAction>>; mats: ZMat[]; body: THREE.Mesh; head: THREE.Mesh; headBone: THREE.Object3D | null | undefined;
+  hp: number; speed: number; dmg: number; state: 'inside' | 'outside' | 'breaking' | 'climb'; cur: AnimKey | null; curAct: THREE.AnimationAction | null;
+  maxHp: number; baseEm: number; atk: number; flash: number; hitT: number; dead: boolean; deadT: number; plankT: number; climbT: number; groanT: number; doorPhase: boolean;
+  win?: GameWindow; elite?: boolean; roarT?: number; windup?: number; enraged?: boolean;
+  vel?: THREE.Vector3 | null; spin?: number; how?: KillOpts; burnT?: number;
+}
+
+export class Zombies {
+  scene: THREE.Scene; world: World; sfx: Sfx; list: Zombie[] = []; hitMeshes: THREE.Mesh[] = [];
+  onDeath?: (z: Zombie) => void;
+  onSlam?: (z: Zombie) => void;
+  onRoar?: (z: Zombie) => void;
+
+  constructor(scene: THREE.Scene, world: World, sfx: Sfx) { this.scene = scene; this.world = world; this.sfx = sfx; }
+  aliveCount() { let n = 0; for (const z of this.list) if (!z.dead) n++; return n; }
+
+  pickType(round: number) {
+    const r = Math.random();
+    if (round >= 4 && r < 0.15) return 'chubby';
+    if (round >= 3 && r < 0.35) return 'rib';
+    return Math.random() < 0.5 ? 'basic' : 'arm';
+  }
+
+  make(typeKey: string, hp: number, speed: number): Zombie {
+    const ty = TYPES[typeKey];
+    const root = new THREE.Group(), obj = instance(ty.model);
+    if (!scaleCache[typeKey]) {
+      const b = new THREE.Box3().setFromObject(obj), s = new THREE.Vector3(); b.getSize(s);
+      scaleCache[typeKey] = ty.h / (s.y || 1);
+    }
+    obj.scale.multiplyScalar(scaleCache[typeKey]); root.add(obj);
+    const mats: ZMat[] = [];
+    obj.traverse(o => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && !m.userData.outline) { const c = (m.material as ZMat).clone(); m.material = c; mats.push(c); m.frustumCulled = false; }
+    });
+    const mixer = new THREE.AnimationMixer(obj), acts: Zombie['acts'] = {};
+    const clips = A.models[ty.model]?.clips ?? [];
+    for (const k in ANIM) {
+      const c = ANIM[k as AnimKey].map(n => clips.find(c => c.name === n)).find(Boolean);
+      if (c) acts[k as AnimKey] = mixer.clipAction(c);
+    }
+    if (acts.death) { acts.death.setLoop(THREE.LoopOnce, 1); acts.death.clampWhenFinished = true; }
+    if (acts.hit) { acts.hit.setLoop(THREE.LoopOnce, 1); }
+    const body = new THREE.Mesh(ty.dog ? new THREE.BoxGeometry(0.45, 0.6, 1.1) : new THREE.BoxGeometry(ty.w, ty.h * 0.68, 0.45), hitMat);
+    body.position.y = ty.dog ? 0.5 : ty.h * 0.4;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(ty.dog ? 0.35 : 0.42, ty.dog ? 0.35 : 0.42, ty.dog ? 0.45 : 0.42), hitMat);
+    head.position.set(0, ty.dog ? 0.75 : ty.h * 0.88, ty.dog ? 0.62 : 0);
+    root.add(body, head);
+    const z: Zombie = { type: typeKey, ty, root, obj, mixer, acts, mats, body, head, headBone: ty.dog ? null : obj.getObjectByName('Head'),
+      hp: hp * ty.hp, speed: speed * ty.spd, dmg: ty.dmg, state: 'inside', cur: null, curAct: null,
+      maxHp: hp * ty.hp, baseEm: 0, atk: 0.4, flash: 0, hitT: 0, dead: false, deadT: 0, plankT: 0, climbT: 0, groanT: 1 + Math.random() * 6, doorPhase: false };
+    for (const m of [body, head]) { m.userData.zombie = z; m.userData.part = m === head ? 'head' : 'body'; this.hitMeshes.push(m); }
+    this.scene.add(root); this.list.push(z);
+    return z;
+  }
+
+  spawn(win: GameWindow, hp: number, speed: number, round = 1) {
+    const z = this.make(this.pickType(round), hp, speed);
+    const lat = new THREE.Vector3(win.n.z, 0, -win.n.x);
+    z.root.position.copy(win.out).addScaledVector(win.n, -(5 + Math.random() * 4)).addScaledVector(lat, (Math.random() - 0.5) * 4);
+    z.win = win; z.state = 'outside';
+    return z;
+  }
+
+  spawnElite(pos: THREE.Vector3, hp: number) {
+    const z = this.make('elite', hp, 1.6);
+    z.elite = true; z.baseEm = 0x2a0000; z.roarT = 4; z.windup = 0; z.atk = 1.0;
+    for (const m of z.mats) { m.color.lerp(new THREE.Color(0x8a2a22), 0.35); m.emissive.setHex(z.baseEm); }
+    z.root.position.copy(pos); z.state = 'inside';
+    return z;
+  }
+
+  spawnDog(pos: THREE.Vector3, hp: number) {
+    const z = this.make('dog', hp, 5.2 + Math.random() * 0.8);
+    z.root.position.copy(pos); z.state = 'inside';
+    return z;
+  }
+
+  play(z: Zombie, key: AnimKey, fade = 0.2) {
+    if (z.cur === key) return;
+    const a = z.acts[key] || z.acts.walk; if (!a) return;
+    a.reset().setEffectiveWeight(1).fadeIn(fade).play();
+    if (z.curAct && z.curAct !== a) z.curAct.fadeOut(fade);
+    z.cur = key; z.curAct = a;
+  }
+
+  damage(z: Zombie, amount: number, isHead: boolean, o: KillOpts = {}) {
+    if (z.dead) return null;
+    if (z.elite) amount = Math.min(amount, z.maxHp * 0.2);
+    z.hp -= amount; z.flash = 0.08;
+    for (const m of z.mats) m.emissive.setHex(0x772222);
+    if (z.hp <= 0) { this.kill(z, isHead, o); return { killed: true }; }
+    if (!z.ty.dog && !z.elite && z.state === 'inside' && z.hitT <= 0 && Math.random() < 0.3 && z.acts.hit) { z.hitT = 0.4; this.play(z, 'hit', 0.08); }
+    return { killed: false };
+  }
+
+  kill(z: Zombie, isHead: boolean, o: KillOpts = {}) {
+    if (z.dead) return;
+    z.dead = true; z.deadT = 0; z.flash = 0;
+    if (isHead && z.headBone) z.headBone.scale.setScalar(0.01);
+    this.hitMeshes = this.hitMeshes.filter(m => m.userData.zombie !== z);
+    this.play(z, 'death', 0.1);
+    if (z.state === 'climb') z.root.position.y = 0;
+    const em = o.shock ? 0x2f8fff : o.burn ? 0xff4a00 : 0;
+    for (const m of z.mats) { m.emissive.setHex(em); if (o.burn) m.color.multiplyScalar(0.35); }
+    if (o.fling) { z.vel = o.fling.clone(); z.spin = (Math.random() - 0.5) * 10; z.root.position.y += 0.05; }
+    z.how = o;
+    if (this.onDeath) this.onDeath(z);
+  }
+
+  killAll() { const out: Zombie[] = []; for (const z of this.list) if (!z.dead && !z.elite) { this.kill(z, false); out.push(z); } return out; }
+
+  update(dt: number, player: Player, onHitPlayer: (z: Zombie) => void) {
+    const W = this.world, pp = player.pos;
+    const pr = W.roomAt(pp.x, pp.z);
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const z = this.list[i], p = z.root.position;
+      z.mixer.update(dt);
+      if (z.flash > 0) { z.flash -= dt; if (z.flash <= 0) for (const m of z.mats) m.emissive.setHex(z.baseEm); }
+      if (z.dead) {
+        z.deadT += dt;
+        if (z.vel) {
+          p.addScaledVector(z.vel, dt); z.vel.y -= 20 * dt; z.root.rotation.x += z.spin! * dt;
+          collideCircle(p, R, W.colliders, false);
+          if (p.y <= 0) { p.y = 0; z.vel = null; z.root.rotation.x = 0; }
+          continue;
+        }
+        if (z.how && z.how.shock && z.deadT < 1.2) z.obj.rotation.z = Math.sin(z.deadT * 60) * 0.06;
+        if (z.deadT > 2.2) p.y -= dt * 0.6;
+        if (z.deadT > 4) { this.scene.remove(z.root); this.list.splice(i, 1); }
+        continue;
+      }
+      z.groanT -= dt;
+      if (z.groanT <= 0) { z.groanT = 3 + Math.random() * 7; if (p.distanceTo(pp) < 14) this.sfx.groan(); }
+      if (z.hitT > 0) z.hitT -= dt;
+
+      let tx: number | null = null, tz: number | null = null, moving = true;
+      if (z.state === 'outside') {
+        const win = z.win!;
+        tx = win.out.x; tz = win.out.z;
+        if (Math.hypot(p.x - tx, p.z - tz) < 0.3) z.state = 'breaking';
+      } else if (z.state === 'breaking') {
+        const win = z.win!;
+        moving = false; this.play(z, 'break');
+        this.face(z, win.n.x, win.n.z, dt);
+        if (win.blocked) z.plankT = 0;
+        else if (win.count > 0) {
+          z.plankT += dt;
+          if (z.plankT > 1.1) { z.plankT = 0; win.setCount(win.count - 1); this.sfx.plank(); }
+        } else { z.state = 'climb'; z.climbT = 0; }
+      } else if (z.state === 'climb') {
+        const win = z.win!;
+        moving = false; this.play(z, 'walk');
+        z.climbT += dt / 1.1;
+        const k = Math.min(1, z.climbT);
+        p.lerpVectors(win.out, win.in, k); p.y = Math.sin(k * Math.PI) * 1.05;
+        if (k >= 1) { p.y = 0; z.state = 'inside'; }
+      } else {
+        const zr = W.roomAt(p.x, p.z);
+        tx = pp.x; tz = pp.z;
+        if (zr && pr && zr !== pr) {
+          const d = W.doors.find(d => d.open && ((d.a === zr.id && d.b === pr.id) || (d.a === pr.id && d.b === zr.id)));
+          if (d) {
+            const near = d.side[zr.id]!, far = d.side[pr.id]!;
+            if (!z.doorPhase && Math.hypot(p.x - near.x, p.z - near.z) < 0.8) z.doorPhase = true;
+            const tg = z.doorPhase ? far : near; tx = tg.x; tz = tg.z;
+          }
+        } else z.doorPhase = false;
+        const dp = Math.hypot(pp.x - p.x, pp.z - p.z);
+        const reach = z.elite ? 2.3 : z.ty.dog ? 1.4 : 1.25;
+        if (z.elite) {
+          z.roarT! -= dt;
+          if (z.roarT! <= 0) { z.roarT = 9 + Math.random() * 5; this.onRoar && this.onRoar(z); }
+          if (!z.enraged && z.hp < z.maxHp * 0.5) {
+            z.enraged = true; z.speed = 3.1; z.baseEm = 0x661000; for (const m of z.mats) m.emissive.setHex(z.baseEm);
+            this.onRoar && this.onRoar(z);
+          }
+        }
+        if (z.elite && (z.windup! > 0 || (dp < reach && player.alive))) {
+          moving = false; this.face(z, pp.x - p.x, pp.z - p.z, dt);
+          if (z.windup! > 0) {
+            z.windup! -= dt;
+            if (z.windup! <= 0) { z.atk = z.enraged ? 1.1 : 1.6; this.onSlam && this.onSlam(z); }
+          } else {
+            this.play(z, 'idle', 0.2); z.atk -= dt;
+            if (z.atk <= 0) { z.windup = 0.6; this.play(z, 'attack', 0.1); if (z.curAct) z.curAct.timeScale = 0.8; }
+          }
+        } else if (dp < reach && player.alive) {
+          moving = false; this.face(z, pp.x - p.x, pp.z - p.z, dt);
+          if (z.hitT <= 0) this.play(z, 'attack', 0.12);
+          z.atk -= dt;
+          if (z.atk <= 0) { z.atk = z.ty.dog ? 0.8 : 1.1; onHitPlayer(z); }
+        } else z.atk = Math.max(z.atk, z.ty.dog ? 0.25 : 0.4);
+      }
+
+      if (moving && tx !== null && tz !== null) {
+        const run = z.speed > 2.6;
+        if (z.hitT <= 0) this.play(z, run ? 'run' : 'walk');
+        if (z.curAct) z.curAct.timeScale = z.cur === 'run' ? z.speed / (z.ty.dog ? 5 : 4) : z.cur === 'walk' ? Math.max(0.7, z.speed / 1.3) : 1;
+        let dx = tx - p.x, dz = tz - p.z; const d = Math.hypot(dx, dz) || 1;
+        dx /= d; dz /= d;
+        const sp = z.speed * (z.hitT > 0 ? 0.25 : 1);
+        p.x += dx * sp * dt; p.z += dz * sp * dt;
+        this.face(z, dx, dz, dt);
+      }
+      if (z.state === 'inside' || z.state === 'outside') {
+        for (const o of this.list) {
+          if (o === z || o.dead || o.state === 'climb') continue;
+          const ox = p.x - o.root.position.x, oz = p.z - o.root.position.z, d2 = ox * ox + oz * oz;
+          if (d2 < 0.5 && d2 > 1e-6) { const d = Math.sqrt(d2), push = (0.707 - d) * 0.5; p.x += ox / d * push; p.z += oz / d * push; }
+        }
+        collideCircle(p, z.elite ? 0.6 : R, W.colliders, false);
+      }
+      if (z.headBone) {
+        z.headBone.getWorldPosition(tmp); z.root.worldToLocal(tmp);
+        z.head.position.set(tmp.x, tmp.y + 0.14, tmp.z);
+      }
+    }
+  }
+
+  face(z: Zombie, dx: number, dz: number, dt: number) {
+    const a = Math.atan2(dx, dz); let d = a - z.root.rotation.y;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    z.root.rotation.y += d * Math.min(1, dt * 8);
+  }
+}

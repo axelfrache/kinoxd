@@ -1,0 +1,293 @@
+import * as THREE from 'three';
+import { A, instance, INK, type ModelKey, type TexKey } from './assets';
+import type { WeaponDef } from './weapons';
+export { INK };
+
+const lineMat = new THREE.LineBasicMaterial({ color: INK });
+const edgeCache = new Map<THREE.BufferGeometry, THREE.EdgesGeometry>();
+export function outlined(geo: THREE.BufferGeometry, mat: THREE.Material | THREE.Material[]) {
+  const m = new THREE.Mesh(geo, mat);
+  let e = edgeCache.get(geo);
+  if (!e) { e = new THREE.EdgesGeometry(geo, 25); edgeCache.set(geo, e); }
+  m.add(new THREE.LineSegments(e, lineMat));
+  return m;
+}
+export function box(w: number, h: number, d: number, color: THREE.ColorRepresentation) {
+  return outlined(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
+}
+
+export interface Collider { minX: number; maxX: number; minZ: number; maxZ: number; type: string; ref?: unknown; active: boolean }
+type XZ = { x: number; z: number };
+
+export function collideCircle(p: XZ, r: number, cols: Collider[], skipWindows: boolean) {
+  for (const c of cols) {
+    if (!c.active || (skipWindows && c.type === 'window')) continue;
+    const cx = Math.max(c.minX, Math.min(p.x, c.maxX)), cz = Math.max(c.minZ, Math.min(p.z, c.maxZ));
+    const dx = p.x - cx, dz = p.z - cz, d2 = dx * dx + dz * dz;
+    if (d2 >= r * r) continue;
+    if (d2 > 1e-8) { const d = Math.sqrt(d2); p.x += dx / d * (r - d); p.z += dz / d * (r - d); }
+    else {
+      const l = p.x - c.minX, rr = c.maxX - p.x, t = p.z - c.minZ, b = c.maxZ - p.z, m = Math.min(l, rr, t, b);
+      if (m === l) p.x = c.minX - r; else if (m === rr) p.x = c.maxX + r; else if (m === t) p.z = c.minZ - r; else p.z = c.maxZ + r;
+    }
+  }
+}
+
+function worldUV(geo: THREE.BufferGeometry, ox: number, oy: number, oz: number, tw: number, th: number) {
+  const p = geo.attributes.position, n = geo.attributes.normal, uv = geo.attributes.uv;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) + ox, y = p.getY(i) + oy, z = p.getZ(i) + oz;
+    if (Math.abs(n.getY(i)) > 0.5) uv.setXY(i, x / tw, z / tw);
+    else if (Math.abs(n.getX(i)) > 0.5) uv.setXY(i, z / tw * Math.sign(n.getX(i)), y / th);
+    else uv.setXY(i, -x / tw * Math.sign(n.getZ(i)), y / th);
+  }
+  uv.needsUpdate = true;
+}
+const repeatTex = (key: TexKey, rx: number, ry: number) => { const t = A.tex[key].clone(); t.repeat.set(rx, ry); t.needsUpdate = true; return t; };
+
+const CHALK = 0xf2efe6;
+
+export type RoomId = 'A' | 'B';
+export interface Room { id: RoomId; name: string; minX: number; maxX: number; minZ: number; maxZ: number; open: boolean }
+export interface GameWindow {
+  center: THREE.Vector3; n: THREE.Vector3; room: RoomId; count: number; planks: THREE.Mesh[];
+  out: THREE.Vector3; in: THREE.Vector3; collider: Collider; blocked?: boolean; setCount(k: number): void;
+}
+export interface Door {
+  mesh: THREE.Group; panel: THREE.Mesh; center: THREE.Vector3; cost: number; open: boolean; a: RoomId; b: RoomId;
+  side: Partial<Record<RoomId, THREE.Vector3>>; collider: Collider;
+}
+export interface WallBuy { def: WeaponDef; pos: THREE.Vector3; group: THREE.Group }
+export interface PerkDef { id: string; name: string; desc: string; cost: number; color: number; glow: number; letter: string }
+export interface PerkMachine extends PerkDef { pos: THREE.Vector3; group: THREE.Group; light: THREE.PointLight }
+interface CeilLight { l: THREE.PointLight; p: THREE.Mesh; base: number; flicker: boolean; t: number }
+export interface MysteryBox { pos: THREE.Vector3; chest: THREE.Object3D; light: THREE.PointLight; beam: THREE.Mesh; cost: number }
+
+export interface World {
+  colliders: Collider[]; solids: THREE.Object3D[]; windows: GameWindow[]; doors: Door[]; wallBuys: WallBuy[];
+  perks: PerkMachine[]; rooms: Room[]; lights: CeilLight[]; blood: THREE.Object3D[];
+  room(id: RoomId): Room; roomAt(x: number, z: number): Room | null;
+  box: MysteryBox; panelOn: THREE.Material; panelOff: THREE.Material;
+  prop(key: ModelKey, x: number, z: number, ry?: number, size?: number | null, collide?: boolean, y?: number): THREE.Object3D;
+  addWallBuy(def: WeaponDef, pos: THREE.Vector3, normal: THREE.Vector3): WallBuy;
+  addPerk(p: PerkDef, x: number, z: number): PerkMachine;
+  addBlood(x: number, z: number): void;
+  openDoor(door: Door): void;
+  update(dt: number, t: number): void;
+}
+
+interface Gap { a: number; b: number; type: 'window' | 'door'; a1?: RoomId; b1?: RoomId }
+
+export function buildWorld(scene: THREE.Scene): World {
+  const W = { colliders: [], solids: [], windows: [], doors: [], wallBuys: [], perks: [], rooms: [], lights: [], blood: [] } as unknown as World;
+  const H = 3.2, T = 0.4;
+  W.rooms.push({ id: 'A', name: 'Bunker', minX: -10, maxX: 10, minZ: -10, maxZ: 10, open: true });
+  W.rooms.push({ id: 'B', name: 'Entrepôt', minX: 10, maxX: 26, minZ: -8, maxZ: 8, open: false });
+  W.room = id => W.rooms.find(r => r.id === id)!;
+  W.roomAt = (x, z) => W.rooms.find(r => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) || null;
+
+  const M = {
+    A: new THREE.MeshLambertMaterial({ map: A.tex.wallA }),
+    B: new THREE.MeshLambertMaterial({ map: A.tex.wallB }),
+    out: new THREE.MeshLambertMaterial({ map: A.tex.wallOut, color: 0xb8b8b8 }),
+    top: new THREE.MeshLambertMaterial({ color: 0x3a3632 }),
+  };
+  const col = (x1: number, z1: number, x2: number, z2: number, type = 'wall', ref: unknown = null): Collider => {
+    const c = { minX: Math.min(x1, x2), maxX: Math.max(x1, x2), minZ: Math.min(z1, z2), maxZ: Math.max(z1, z2), type, ref, active: true };
+    W.colliders.push(c); return c;
+  };
+  type Rect = [number, number, number, number];
+  const wallBox = (x1: number, z1: number, x2: number, z2: number, y0: number, y1: number, mats: THREE.Material[]) => {
+    const w = Math.abs(x2 - x1), h = y1 - y0, d = Math.abs(z2 - z1);
+    const geo = new THREE.BoxGeometry(w, h, d);
+    const cx = (x1 + x2) / 2, cy = (y0 + y1) / 2, cz = (z1 + z2) / 2;
+    worldUV(geo, cx, cy, cz, 1.6, H);
+    const m = new THREE.Mesh(geo, mats); m.position.set(cx, cy, cz);
+    m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), lineMat));
+    scene.add(m); W.solids.push(m); return m;
+  };
+
+  function wall(alongX: boolean, c: number, a1: number, a2: number, gaps: Gap[], inner: THREE.Material, outer: THREE.Material, inward: number, room: RoomId) {
+    const rect = (a: number, b: number): Rect => alongX ? [a, c - T / 2, b, c + T / 2] : [c - T / 2, a, c + T / 2, b];
+    const mats: THREE.Material[] = [outer, outer, M.top, M.top, outer, outer];
+    mats[alongX ? (inward > 0 ? 4 : 5) : (inward > 0 ? 0 : 1)] = inner;
+    let cur = a1;
+    for (const g of gaps) {
+      if (g.a > cur) { const r = rect(cur, g.a); wallBox(...r, 0, H, mats); col(...r); }
+      gap(g); cur = g.b;
+    }
+    if (a2 > cur) { const r = rect(cur, a2); wallBox(...r, 0, H, mats); col(...r); }
+
+    function gap(g: Gap) {
+      const r = rect(g.a, g.b), mid = (g.a + g.b) / 2, w = g.b - g.a;
+      const center = alongX ? new THREE.Vector3(mid, 0, c) : new THREE.Vector3(c, 0, mid);
+      const n = alongX ? new THREE.Vector3(0, 0, inward) : new THREE.Vector3(inward, 0, 0);
+      if (g.type === 'window') {
+        wallBox(...r, 0, 1.0, mats); wallBox(...r, 2.4, H, mats);
+        const win = { center, n, room, count: 6, planks: [] as THREE.Mesh[],
+          out: center.clone().addScaledVector(n, -1.6), in: center.clone().addScaledVector(n, 1.0) } as GameWindow;
+        win.collider = col(...r, 'window', win);
+        const pm = new THREE.MeshLambertMaterial({ color: 0x8a5a33 });
+        for (let i = 0; i < 6; i++) {
+          const p = outlined(alongX ? new THREE.BoxGeometry(w + 0.3, 0.17, 0.07) : new THREE.BoxGeometry(0.07, 0.17, w + 0.3), pm);
+          p.position.copy(center).addScaledVector(n, -0.12); p.position.y = 1.12 + i * 0.21;
+          const tilt = (Math.random() - 0.5) * 0.3;
+          if (alongX) p.rotation.z = tilt; else p.rotation.x = tilt;
+          p.userData.home = p.position.clone(); p.userData.rot = tilt;
+          scene.add(p); win.planks.push(p);
+        }
+        win.setCount = k => { win.count = k; win.planks.forEach((p, i) => p.visible = i < k); };
+        W.windows.push(win);
+      } else if (g.type === 'door') {
+        wallBox(...r, 2.6, H, mats);
+        const mesh = new THREE.Group();
+        const dm = new THREE.MeshLambertMaterial({ map: repeatTex('door', 2, 1) });
+        const panel = outlined(new THREE.BoxGeometry(alongX ? w : 0.2, 2.6, alongX ? 0.2 : w), [M.top, M.top, M.top, M.top, M.top, M.top].map((m, i) => (alongX ? i >= 4 : i <= 1) ? dm : m));
+        panel.position.y = 1.3; mesh.add(panel);
+        mesh.position.copy(center); scene.add(mesh); W.solids.push(panel);
+        const door = { mesh, panel, center, cost: 750, open: false, a: g.a1!, b: g.b1!,
+          side: { [g.a1!]: center.clone().addScaledVector(n, 1.0), [g.b1!]: center.clone().addScaledVector(n, -1.0) } } as Door;
+        door.collider = col(...r, 'door', door);
+        W.doors.push(door);
+      }
+    }
+  }
+
+  wall(true, -10, -10.2, 10.2, [{ a: -1, b: 1, type: 'window' }], M.A, M.out, 1, 'A');
+  wall(true, 10, -10.2, 10.2, [{ a: -6, b: -4, type: 'window' }], M.A, M.out, -1, 'A');
+  wall(false, -10, -9.8, 9.8, [{ a: -1, b: 1, type: 'window' }], M.A, M.out, 1, 'A');
+  wall(false, 10, -9.8, 9.8, [{ a: -1.5, b: 1.5, type: 'door', a1: 'A', b1: 'B' }], M.A, M.B, -1, 'A');
+  wall(true, -8, 10.2, 26.2, [{ a: 17, b: 19, type: 'window' }], M.B, M.out, 1, 'B');
+  wall(true, 8, 10.2, 26.2, [{ a: 21, b: 23, type: 'window' }], M.B, M.out, -1, 'B');
+  wall(false, 26, -7.8, 7.8, [{ a: -1, b: 1, type: 'window' }], M.B, M.out, -1, 'B');
+
+  // floors & ceilings
+  const plane = (w: number, d: number, mat: THREE.Material, x: number, y: number, z: number, down?: boolean) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
+    m.rotation.x = down ? Math.PI / 2 : -Math.PI / 2; m.position.set(x, y, z); scene.add(m); return m;
+  };
+  plane(260, 260, new THREE.MeshLambertMaterial({ color: 0x1b201c }), 4, -0.02, 0);
+  plane(20, 20, new THREE.MeshLambertMaterial({ map: repeatTex('floorA', 12.5, 12.5) }), 0, 0, 0);
+  plane(16, 16, new THREE.MeshLambertMaterial({ map: repeatTex('floorB', 10, 10), color: 0xbcbcbc }), 18, 0, 0);
+  plane(20.4, 20.4, new THREE.MeshLambertMaterial({ map: repeatTex('ceil', 12.75, 12.75), color: 0xd8d0c0 }), 0, H, 0, true);
+  plane(16, 16.4, new THREE.MeshLambertMaterial({ map: repeatTex('ceil', 10, 10.25), color: 0xa8b0b8 }), 18, H, 0, true);
+  const panelMat = new THREE.MeshBasicMaterial({ map: A.tex.ceilLight });
+  const panelOff = new THREE.MeshLambertMaterial({ map: A.tex.ceilLight, color: 0x555555 });
+  const ceilLight = (x: number, z: number, color: number, intensity: number) => {
+    const p = plane(1.6, 1.6, panelMat, x, H - 0.01, z, true);
+    const l = new THREE.PointLight(color, intensity, 16, 1.4); l.position.set(x, H - 0.4, z); scene.add(l);
+    W.lights.push({ l, p, base: intensity, flicker: Math.random() < 0.35, t: Math.random() * 10 });
+  };
+  for (const x of [-4.8, 4.8]) for (const z of [-4.8, 4.8]) ceilLight(x, z, 0xffe0b0, 16);
+  ceilLight(14.4, 0, 0xdce6ff, 15); ceilLight(21.6, 0, 0xdce6ff, 15);
+  W.panelOn = panelMat; W.panelOff = panelOff;
+
+  // props
+  const prop = (key: ModelKey, x: number, z: number, ry = 0, size: number | null = null, collide = true, y = 0) => {
+    const o = instance(key); if (size) { const b = new THREE.Box3().setFromObject(o), s = new THREE.Vector3(); b.getSize(s); o.scale.multiplyScalar(size / Math.max(s.x, s.z)); }
+    o.rotation.y = ry; o.position.set(x, y, z); scene.add(o);
+    if (collide) {
+      o.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(o);
+      col(b.min.x + 0.05, b.min.z + 0.05, b.max.x - 0.05, b.max.z - 0.05);
+      const hb = new THREE.Mesh(new THREE.BoxGeometry(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z), new THREE.MeshBasicMaterial({ visible: false }));
+      b.getCenter(hb.position); scene.add(hb); W.solids.push(hb);
+    }
+    return o;
+  };
+  W.prop = prop;
+  // Bunker
+  prop('couch', 6.6, 9.1, Math.PI, 3.0);
+  prop('barrel', -4, -3); prop('barrel', -3.2, -3.5); prop('barrel', -3.7, -2.3, 0.5);
+  prop('pallet', 4.6, 3.2, 0.2, 1.3); prop('pallet', 4.6, 3.2, 0.25, 1.3, false, 0.14); prop('pallet', 4.6, 3.2, 0.15, 1.3, false, 0.28); prop('palletBroken', 5.6, 4.6, 1.2, 1.3, false);
+  prop('trash1', -8.9, -3.2, 0, null, false); prop('trash2', -8.6, -4.0, 1, null, false); prop('cinder', 2.5, -6, 0.4, null, false); prop('cinder', 2.9, -6.3, 1.1, null, false);
+  prop('wheels', -8.6, 3.5, 0.3, 0.9);
+  // Entrepôt
+  prop('pipes', 24.9, -3.6, 0, null);
+  for (let i = 0; i < 4; i++) prop('pallet', 21.6, -6.2, 0.05 * i, 1.3, i === 0, i * 0.14);
+  prop('barrel', 15, 3); prop('barrel', 15.7, 3.4); prop('barrel', 20.5, 2.5, 1);
+  prop('wheels', 12, 6.6, 0.8, 0.9); prop('wheels', 12.7, 6.9, 0.1, 0.9, false);
+  prop('palletBroken', 17, 5.5, 2, 1.3, false); prop('trash1', 13, -6.8, 0, null, false);
+
+  // exterior street scene (decor only)
+  const tile = (key: ModelKey, x: number, z: number, ry: number) => { const o = instance(key); o.position.set(x, 0, z); o.rotation.y = ry; scene.add(o); };
+  for (let x = -36; x <= 28; x += 8) tile(x % 16 === 0 ? 'streetCrack' : 'street', x, -18, Math.PI / 2);
+  tile('street4', 36, -18, 0);
+  for (let z = -10; z <= 30; z += 8) tile('street', 36, z, 0);
+  const lamp = (x: number, z: number, ry: number, color = 0xffb565) => {
+    prop('streetLight', x, z, ry, null, false);
+    const l = new THREE.PointLight(color, 30, 20, 1.3);
+    l.position.set(x + Math.sin(ry) * 2.6, 6.1, z + Math.cos(ry) * 2.6); scene.add(l);
+  };
+  lamp(-12, -13.4, Math.PI); lamp(8, -13.4, Math.PI); lamp(26, -13.4, Math.PI); lamp(31.4, 6, -Math.PI / 2);
+  prop('pickup', 11, -20.5, Math.PI / 2 + 0.15, 5.2, false);
+  prop('truck', -26, -19, -Math.PI / 2, 7.5, false);
+  prop('sports', 39.5, 12, 0.1, 4.6, false);
+  prop('containerR', -20, 15, 0.3, null, false); prop('containerG', 9, 18.5, -0.05, null, false); prop('containerR', 15, 22, 1.4, null, false);
+  prop('barrierT', -14, -13.2, 0.1, null, false); prop('barrierT2', 4.5, -13.3, 0, null, false); prop('barrierP', 22, -13.2, 0.3, null, false);
+  prop('cone', 23.5, -14.2, 0, null, false); prop('cone', 14.5, -14, 0.6, null, false); prop('hydrant', -6, -13, 0, null, false);
+  prop('waterTower', -34, 26, 0, null, false); prop('sign', -16, -24, 0.2, null, false);
+  prop('trash1', -11, 6, 0, null, false); prop('trash2', -11.3, 6.8, 1, null, false); prop('trash1', 27, 4.2, 0, null, false);
+  prop('barrel', 11.5, 10.5, 0, null, false); prop('palletBroken', 17.5, 11, 0.5, 1.3, false);
+
+  // mystery box spot
+  const chest = prop('chest', -5.5, -9.25, 0, 1.4);
+  const boxLight = new THREE.PointLight(0x6fd0ff, 4, 5, 1.5); boxLight.position.set(-5.5, 1.2, -9.0); scene.add(boxLight);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.6, 9, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0x6fd0ff, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  beam.position.set(-5.5, 4.5, -9.25); scene.add(beam);
+  W.box = { pos: new THREE.Vector3(-5.5, 0, -9.25), chest, light: boxLight, beam, cost: 950 };
+
+  W.addWallBuy = (def, pos, normal) => {
+    const g = new THREE.Group(); g.position.copy(pos); g.lookAt(pos.clone().add(normal));
+    const frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1.5, 0.75)), new THREE.LineBasicMaterial({ color: CHALK }));
+    g.add(frame);
+    const gun = instance(def.model!); gun.rotation.y = Math.PI / 2;
+    const b = new THREE.Box3().setFromObject(gun), s = new THREE.Vector3(), c = new THREE.Vector3(); b.getSize(s);
+    gun.scale.multiplyScalar(1.15 / s.x); b.setFromObject(gun); b.getCenter(c); gun.position.set(-c.x, -c.y, 0.08);
+    g.add(gun); scene.add(g);
+    const wb = { def, pos: pos.clone(), group: g };
+    W.wallBuys.push(wb); return wb;
+  };
+
+  W.addPerk = (p, x, z) => {
+    const g = new THREE.Group(); g.position.set(x, 0, z);
+    const body = box(1.1, 2.2, 0.8, p.color); body.position.y = 1.1; g.add(body);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.3, 0.84), new THREE.MeshBasicMaterial({ color: p.glow }));
+    top.position.y = 2.05; g.add(top);
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.84), new THREE.MeshBasicMaterial({ color: p.glow }));
+    panel.position.y = 1.3; g.add(panel);
+    const l = new THREE.PointLight(p.glow, 6, 5, 1.5); l.position.set(0, 1.6, 0); g.add(l);
+    scene.add(g); W.solids.push(body);
+    col(x - 0.55, z - 0.4, x + 0.55, z + 0.4);
+    const pk = { ...p, pos: new THREE.Vector3(x, 0, z), group: g, light: l };
+    W.perks.push(pk); return pk;
+  };
+
+  W.addBlood = (x, z) => {
+    const o = instance(('blood' + (1 + Math.floor(Math.random() * 3))) as ModelKey);
+    o.scale.setScalar(0.25 + Math.random() * 0.2); o.rotation.y = Math.random() * 6.28; o.position.set(x, 0.012 + W.blood.length * 0.0002, z);
+    scene.add(o); W.blood.push(o);
+    if (W.blood.length > 30) scene.remove(W.blood.shift()!);
+  };
+
+  W.openDoor = door => {
+    door.open = true; door.collider.active = false;
+    const i = W.solids.indexOf(door.panel); if (i >= 0) W.solids.splice(i, 1);
+    W.room(door.b).open = true;
+  };
+
+  W.update = (dt, t) => {
+    for (const d of W.doors) if (d.open && d.mesh.visible) {
+      d.mesh.position.y -= dt * 2.2;
+      if (d.mesh.position.y < -2.7) d.mesh.visible = false;
+    }
+    for (const p of W.perks) p.light.intensity = 5 + Math.sin(t * 3 + p.pos.x) * 1.5;
+    for (const L of W.lights) {
+      if (!L.flicker) continue;
+      L.t -= dt;
+      if (L.t <= 0) { const off = L.l.intensity > 0 && Math.random() < 0.5; L.l.intensity = off ? 0 : L.base; L.p.material = off ? panelOff : panelMat; L.t = off ? 0.05 + Math.random() * 0.15 : 0.5 + Math.random() * 6; }
+    }
+    (W.box.beam.material as THREE.MeshBasicMaterial).opacity = 0.1 + Math.sin(t * 2) * 0.04;
+  };
+  return W;
+}

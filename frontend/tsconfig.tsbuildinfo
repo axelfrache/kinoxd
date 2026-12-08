@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/main.tsx","./src/game/assets.ts","./src/game/audio.ts","./src/game/game.ts","./src/game/hudStore.ts","./src/game/player.ts","./src/game/traps.ts","./src/game/weapons.ts","./src/game/world.ts","./src/game/zombies.ts","./src/ui/Hud.tsx","./src/ui/Overlays.tsx","./vite.config.ts"],"version":"5.9.3"}

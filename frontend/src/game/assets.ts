@@ -1,0 +1,106 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+
+const loader = new GLTFLoader(), texLoader = new THREE.TextureLoader();
+const U = import.meta.env.BASE_URL + 'uploads/', T = U + 'kenney_retro-textures-liminal_1.1/PNG/';
+export const INK = 0x0d0f13;
+
+const MODELS = {
+  zBasic: 'Characters/glTF/Zombie_Basic.gltf', zChubby: 'Characters/glTF/Zombie_Chubby.gltf',
+  zArm: 'Characters/glTF/Zombie_Arm.gltf', zRib: 'Characters/glTF/Zombie_Ribcage.gltf',
+  dog: 'Characters/glTF/Characters_GermanShepherd.gltf',
+  pistol: 'Weapons/glTF/Pistol.gltf', shotgun: 'Weapons/glTF/Shotgun.gltf', smg: 'Weapons/glTF/SMG.gltf',
+  rifle: 'Weapons/glTF/Rifle.gltf', knife: 'Weapons/glTF/Knife.gltf',
+  barrel: 'Environment/glTF/Barrel.gltf', chest: 'Environment/glTF/Chest_Special.gltf',
+  pallet: 'Environment/glTF/Pallet.gltf', palletBroken: 'Environment/glTF/Pallet_Broken.gltf',
+  blood1: 'Environment/glTF/Blood_1.gltf', blood2: 'Environment/glTF/Blood_2.gltf', blood3: 'Environment/glTF/Blood_3.gltf',
+  pipes: 'Environment/glTF/Pipes.gltf', wheels: 'Environment/glTF/Wheels_Stack.gltf', couch: 'Environment/glTF/Couch.gltf',
+  trash1: 'Environment/glTF/TrashBag_1.gltf', trash2: 'Environment/glTF/TrashBag_2.gltf', cinder: 'Environment/glTF/CinderBlock.gltf',
+  barrierP: 'Environment/glTF/PlasticBarrier.gltf', barrierT: 'Environment/glTF/TrafficBarrier_1.gltf', barrierT2: 'Environment/glTF/TrafficBarrier_2.gltf',
+  cone: 'Environment/glTF/TrafficCone_1.gltf', containerR: 'Environment/glTF/Container_Red.gltf', containerG: 'Environment/glTF/Container_Green.gltf',
+  street: 'Environment/glTF/Street_Straight.gltf', streetCrack: 'Environment/glTF/Street_Straight_Crack1.gltf', street4: 'Environment/glTF/Street_4Way.gltf',
+  streetLight: 'Environment/glTF/StreetLights.gltf', hydrant: 'Environment/glTF/FireHydrant.gltf', waterTower: 'Environment/glTF/WaterTower.gltf',
+  sign: 'Environment/glTF/TownSign.gltf', truck: 'Vehicles/glTF/Vehicle_Truck.gltf', pickup: 'Vehicles/glTF/Vehicle_Pickup.gltf',
+  sports: 'Vehicles/glTF/Vehicle_Sports_Armored.gltf',
+} as const;
+const TEXTURES = {
+  wallA: 'wall_yellow_pattern_panel_damaged', wallA2: 'wall_yellow_pattern_panel', wallB: 'wall_blue_stripes_panel_damaged',
+  wallOut: 'wall_concrete_dirt', floorA: 'carpet_green_detail', floorB: 'metal_structure_bolts',
+  ceil: 'ceiling_medium', ceilLight: 'ceiling_medium_light_on', door: 'door_emergency_exit_boarded',
+} as const;
+
+export type ModelKey = keyof typeof MODELS;
+export type TexKey = keyof typeof TEXTURES;
+export interface LoadedModel { scene: THREE.Object3D; clips: THREE.AnimationClip[]; skinned: boolean }
+
+export const A: { models: Partial<Record<ModelKey, LoadedModel>>; tex: Record<TexKey, THREE.Texture> } = {
+  models: {}, tex: {} as Record<TexKey, THREE.Texture>,
+};
+
+const outlineMats = new Map<number, THREE.MeshBasicMaterial>();
+function outlineMat(th: number) {
+  const cached = outlineMats.get(th);
+  if (cached) return cached;
+  const m = new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide });
+  m.onBeforeCompile = s => {
+    s.vertexShader = s.vertexShader
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n#ifndef USE_SKINNING\n vec3 objectNormal = vec3(normal);\n#endif\n transformed += normalize(objectNormal) * ${th.toFixed(4)};`);
+  };
+  m.customProgramCacheKey = () => 'ol' + th;
+  outlineMats.set(th, m); return m;
+}
+
+// Inverted-hull outlines that follow skinning.
+export function addOutline(root: THREE.Object3D, th = 0.02) {
+  const meshes: THREE.Mesh[] = [];
+  root.traverse(o => { if ((o as THREE.Mesh).isMesh && !o.userData.outline) meshes.push(o as THREE.Mesh); });
+  for (const m of meshes) {
+    let o: THREE.Mesh;
+    if ((m as THREE.SkinnedMesh).isSkinnedMesh) {
+      const sm = m as THREE.SkinnedMesh, so = new THREE.SkinnedMesh(sm.geometry, outlineMat(th));
+      so.bind(sm.skeleton, sm.bindMatrix); o = so;
+    } else o = new THREE.Mesh(m.geometry, outlineMat(th));
+    o.userData.outline = true; o.frustumCulled = false;
+    o.position.copy(m.position); o.quaternion.copy(m.quaternion); o.scale.copy(m.scale);
+    m.parent!.add(o);
+  }
+  return root;
+}
+
+function prepMaterials(root: THREE.Object3D) {
+  root.traverse(obj => {
+    const o = obj as THREE.Mesh;
+    if (!o.isMesh) return;
+    const src = o.material as THREE.MeshStandardMaterial;
+    const map = src.map; if (map) { map.magFilter = THREE.NearestFilter; map.colorSpace = THREE.SRGBColorSpace; }
+    const emissive = src.emissive && src.emissive.getHex() ? src.emissive.clone() : null;
+    const mat = new THREE.MeshLambertMaterial({ map, color: src.color, emissive: emissive || 0x000000, emissiveMap: src.emissiveMap || null, transparent: src.transparent, alphaTest: src.alphaTest });
+    if (/light/i.test(src.name)) { mat.emissive.set(0xffe0a0); mat.emissiveIntensity = 1.5; }
+    o.material = mat;
+  });
+}
+
+export async function loadAll(onProgress?: (p: number) => void) {
+  const keys = Object.keys(MODELS) as ModelKey[], tkeys = Object.keys(TEXTURES) as TexKey[], total = keys.length + tkeys.length;
+  let done = 0; const tick = () => onProgress && onProgress(++done / total);
+  await Promise.all([
+    ...keys.map(k => loader.loadAsync(U + MODELS[k]).then(g => {
+      prepMaterials(g.scene);
+      const skinned = !!g.animations.length;
+      if (!/^(blood|street)/.test(k)) addOutline(g.scene, k.startsWith('z') || k === 'dog' ? 0.012 : 0.018);
+      A.models[k] = { scene: g.scene, clips: g.animations, skinned };
+      tick();
+    }).catch(e => { console.warn('model failed', k, e); tick(); })),
+    ...tkeys.map(k => texLoader.loadAsync(T + TEXTURES[k] + '.png').then(t => {
+      t.magFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      A.tex[k] = t; tick();
+    })),
+  ]);
+  return A;
+}
+
+export function instance(key: ModelKey): THREE.Object3D {
+  const m = A.models[key]; if (!m) return new THREE.Group();
+  return m.skinned ? SkeletonUtils.clone(m.scene) : m.scene.clone();
+}
