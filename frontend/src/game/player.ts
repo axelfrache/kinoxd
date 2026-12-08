@@ -8,6 +8,8 @@ export class Player {
   vy = 0; yaw = 0; pitch = 0; keys: Record<string, boolean> = {};
   hp = 100; maxHp = 100; hurtT = 99; invuln = 0;
   onGround = true; bob = 0; moving = false; sprinting = false; ads = false;
+  /** Set by the game while the fire button is held: shooting cancels the sprint. */
+  firing = false;
   alive = true; shake = 0; r = 0.35; punch = 0;
   slideT = 0; slideCd = 0; slideMax = 0.75; slideDir = new THREE.Vector3(); eye = 1.62; crouching = false;
   sens = 1; fast = false;
@@ -31,7 +33,7 @@ export class Player {
     this.slideCd -= dt;
     const sliding = this.slideT > 0;
     this.crouching = !sliding && !!k.KeyC;
-    this.sprinting = !sliding && !this.crouching && !!k.ShiftLeft && f > 0 && !this.ads;
+    this.sprinting = !sliding && !this.crouching && !!k.ShiftLeft && f > 0 && !this.ads && !this.firing;
     if (sliding) {
       this.slideT -= dt;
       const sp = 3 + (this.fast ? 10.5 : 9) * Math.max(0, this.slideT / this.slideMax);

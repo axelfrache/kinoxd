@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { outlined } from './world';
 import { instance, type ModelKey } from './assets';
+import { gripHand, foreHand, forearm, SKIN, SLEEVE } from './hands';
 
 export type WonderKind = 'ray' | 'thunder' | 'tesla';
 export interface WeaponDef {
@@ -50,7 +51,26 @@ export function papDef(base: WeaponDef, lvl: number): WeaponDef {
 
 const mat = (c: number) => new THREE.MeshLambertMaterial({ color: c });
 const glow = (c: number) => new THREE.MeshBasicMaterial({ color: c });
-const SKIN = 0xc99a78, SLEEVE = 0x3d4a3a;
+
+/**
+ * Where the hands hold each model, measured on its side silhouette (scratch renders of the glTF):
+ * f = fraction of the length from the muzzle, v = fraction of the height from the top.
+ * grip: [f, v, tilt of the grip axis in rad (negative = top leans toward the muzzle)]
+ * fore: [f, v, handguard height as a fraction of the model height] — absent for one-handed weapons.
+ * magGrip: support hand closed around the magazine instead ([f, v, tilt]), for guns without a handguard.
+ */
+type GripSpec = { grip: [number, number, number]; fore?: [number, number, number]; magGrip?: [number, number, number] };
+const GRIPS: Partial<Record<ModelKey, GripSpec>> = {
+  pistol:       { grip: [0.82, 0.5, -0.3] },
+  revolver:     { grip: [0.85, 0.6, -0.55] },
+  smg:          { grip: [0.55, 0.6, -0.35], magGrip: [0.34, 0.56, -0.05] },
+  rifle:        { grip: [0.69, 0.55, -0.45], fore: [0.33, 0.31, 0.13] },
+  rifleLong:    { grip: [0.705, 0.5, -0.45], fore: [0.32, 0.24, 0.12] },
+  shotgun:      { grip: [0.73, 0.55, -0.8], fore: [0.3, 0.4, 0.15] },
+  shotgunShort: { grip: [0.88, 0.6, -0.6], fore: [0.22, 0.38, 0.15] },
+};
+// Procedural wonder weapons: rough grip under the back, support hand mid-body.
+const WONDER_GRIP: GripSpec = { grip: [0.85, 0.75, -0.3], fore: [0.45, 0.7, 0.2] };
 
 function wonderModel(def: WeaponDef) {
   const g = new THREE.Group();
@@ -115,6 +135,7 @@ export function gunModel(def: WeaponDef) {
     b = new THREE.Box3().setFromObject(wrap);
     const c = new THREE.Vector3(); b.getCenter(c);
     gun.position.set(-c.x, -c.y, -b.max.z);
+    wrap.userData.gunBox = new THREE.Box3().setFromObject(wrap); // before accessories: grip anchors are relative to the gun itself
     if (def.accessory === 'bipod') mountBipod(wrap);
   }
   if (def.tint) wrap.traverse(obj => {
@@ -149,15 +170,39 @@ export function adsOffset(box: THREE.Box3, scale: number, z = ADS_Z, clearance =
   return new THREE.Vector3(0, y, z);
 }
 
+// Elbows, off-screen behind the bottom corners (viewmodel space).
+// The left elbow sits well out to the left so the forearm crosses toward the bottom-left corner instead of hanging straight down.
+const R_ELBOW = new THREE.Vector3(0.14, -0.32, 0.32), L_ELBOW = new THREE.Vector3(-0.38, -0.34, 0.12);
+
+function addHands(g: THREE.Group, def: WeaponDef, gb: THREE.Box3) {
+  const spec = def.wonder ? (def.wonder === 'ray' ? { grip: WONDER_GRIP.grip } : WONDER_GRIP) : GRIPS[def.model!] ?? WONDER_GRIP;
+  const L = gb.max.z - gb.min.z, H = gb.max.y - gb.min.y, W = gb.max.x - gb.min.x;
+  const at = (f: number, v: number) => new THREE.Vector3((gb.min.x + gb.max.x) / 2, gb.max.y - v * H, gb.min.z + f * L);
+
+  const [gf, gv, tilt] = spec.grip;
+  const gd = Math.min(0.05, L * 0.14), gw = Math.min(0.045, W * 0.6);
+  const rh = gripHand(gw, gd); rh.position.copy(at(gf, gv)); rh.rotation.x = tilt; g.add(rh);
+  const wristOf = (hand: THREE.Group) => (hand.userData.wrist as THREE.Vector3).clone().applyEuler(hand.rotation).add(hand.position);
+  g.add(forearm(wristOf(rh), R_ELBOW));
+
+  if (spec.fore) {
+    const [ff, fv, fh] = spec.fore;
+    const lh = foreHand(Math.min(0.05, W * 0.75), Math.max(0.02, fh * H)); lh.position.copy(at(ff, fv)); g.add(lh);
+    g.add(forearm(wristOf(lh), L_ELBOW, 0.03));
+  } else if (spec.magGrip) {
+    const [mf, mv, mt] = spec.magGrip;
+    // mirrored grip hand: the back of the left hand faces the camera, fingers wrap round the far side
+    const lh = gripHand(gw * 0.8, gd * 0.8); lh.scale.x = -1; lh.position.copy(at(mf, mv)); lh.rotation.x = mt; g.add(lh);
+    const lw = (lh.userData.wrist as THREE.Vector3).clone().multiply(lh.scale).applyEuler(lh.rotation).add(lh.position);
+    g.add(forearm(lw, L_ELBOW, 0.03));
+  }
+}
+
 export function buildViewModel(def: WeaponDef) {
   const g = new THREE.Group();
   const gun = gunModel(def); g.add(gun);
-  const b = gun.userData.box as THREE.Box3, L = b.max.z - b.min.z, hgt = b.max.y - b.min.y, gy = b.min.y + hgt * 0.15;
-  const add = (w: number, h: number, d: number, c: number, x: number, y: number, z: number, rx = 0) => { const m = outlined(new THREE.BoxGeometry(w, h, d), mat(c)); m.position.set(x, y, z); m.rotation.x = rx; g.add(m); return m; };
-  const twoHand = !['pistol', 'magnum', 'raygun'].includes(def.id);
-  add(0.055, 0.06, 0.07, SKIN, 0.0, gy, -L * (twoHand ? 0.12 : 0.2));
-  add(0.065, 0.065, 0.3, SLEEVE, 0.03, gy - 0.05, 0.12, 0.25);
-  if (twoHand) { add(0.05, 0.05, 0.08, SKIN, -0.02, gy + 0.01, -L * 0.6); add(0.06, 0.06, 0.32, SLEEVE, -0.1, gy - 0.06, -L * 0.35 + 0.12, 0.2); }
+  const b = gun.userData.box as THREE.Box3, hgt = b.max.y - b.min.y;
+  addHands(g, def, (gun.userData.gunBox as THREE.Box3 | undefined) ?? b);
 
   const muzzle = new THREE.Group(); muzzle.position.set(0, def.wonder ? 0 : b.max.y - hgt * 0.25, b.min.z - 0.02); g.add(muzzle);
   const fm = new THREE.MeshBasicMaterial({ color: def.wonder ? def.bolt : (def.tint || 0xffd36b), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
