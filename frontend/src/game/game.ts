@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildWorld, outlined, collideCircle, type PerkDef, type WallBuy, type Door, type PerkMachine, type GameWindow, type MysteryBox } from './world';
-import { WEAPONS, BOX_POOL, BOX_WEIGHT, PAP_COST, papDef, buildViewModel, buildKnife, buildGrenadeHand, gunModel, viewScale, adsOffset, type WeaponDef } from './weapons';
+import { WEAPONS, BOX_POOL, BOX_WEIGHT, PAP_COST, papDef, buildViewModel, buildKnife, buildGrenadeHand, gunModel, viewScale, adsOffset, viewHip, viewAdsZ, type WeaponDef } from './weapons';
 import { buildTraps, buildPap, makeBolt, type Trap, type Pap, type TrapCtx } from './traps';
 import { loadAll } from './assets';
 import { Zombies, type Zombie, type KillOpts, type Target } from './zombies';
@@ -204,7 +204,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
 
   // ---------- Weapons ----------
   const curW = () => G.inv[G.cur] as InvWeapon | undefined;
-  let adsPos = new THREE.Vector3(); // set per weapon in equip()
+  let adsPos = new THREE.Vector3(), hipPos = new THREE.Vector3(0.17, -0.15, -0.3); // set per weapon in equip()
   function equip(i: number) {
     if (!G.inv[i]) return;
     G.cur = i; G.reloading = false; G.swapT = 0.35;
@@ -212,7 +212,8 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     const w = G.inv[i];
     const s = viewScale(w.def);
     G.vm = buildViewModel(w.def); G.vm.scale.setScalar(s); vScene.add(G.vm);
-    adsPos = adsOffset(G.vm.userData.box as THREE.Box3, s);
+    adsPos = adsOffset(G.vm.userData.box as THREE.Box3, s, viewAdsZ(w.def));
+    hipPos = viewHip(w.def);
   }
   function give(def: WeaponDef) {
     const w: InvWeapon = { def, base: def, lvl: 0, mag: def.mag, reserve: def.reserve };
@@ -925,7 +926,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     netAcc += dt; if (netAcc < 1 / NET_HZ) return; netAcc = 0;
     const w = curW();
     const a: PeerAnim = player.crouching ? 3 : !player.moving ? 0 : player.sprinting ? 2 : 1;
-    send('all', { k: 'pl', s: { p: v3(player.pos), yaw: r2(player.yaw), m: w ? (w.def.wonder ? 'wonder' : w.def.model ?? '') : '', a, st: life.st, pts: G.points, kills: G.kills } });
+    send('all', { k: 'pl', s: { p: v3(player.pos), yaw: r2(player.yaw), m: w && !w.inMachine ? w.base.id : '', l: w ? w.lvl : 0, a, st: life.st, pts: G.points, kills: G.kills } });
     if (isHost) send('all', { k: 'snap', r: G.round, ir: G.inRound, dog: G.dogRound, w: world.windows.map(wi => wi.count), z: zombies.snapshot() });
   }
   function pause() {
@@ -999,7 +1000,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
 
   // ---------- Loop ----------
   const clock = new THREE.Clock();
-  const HIP = new THREE.Vector3(0.17, -0.15, -0.3), vmPos = HIP.clone();
+  const vmPos = hipPos.clone();
   let adsK = 0; // 0 = hip, 1 = fully aimed
   let sprintK = 0; // 0 = weapon up, 1 = full sprint pose
   const SPRINT_IN = 0.18, SPRINT_OUT = 0.14, SPRINT_FIRE_MAX = 0.25;
@@ -1007,7 +1008,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     const vm = G.vm; if (!vm) return;
     const cw = curW(); vm.visible = !(cw && cw.inMachine) && life.st === 0;
     const blend = Math.min(1, dt * 14);
-    vmPos.lerp(player.ads ? adsPos : HIP, blend); adsK += ((player.ads ? 1 : 0) - adsK) * blend;
+    vmPos.lerp(player.ads ? adsPos : hipPos, blend); adsK += ((player.ads ? 1 : 0) - adsK) * blend;
     const kick = G.recoil * (1 - adsK * 0.7); // keep the muzzle from jumping over the target while aiming
     const bobA = player.moving ? (player.ads ? 0.15 : 1) : 0;
     vm.position.set(vmPos.x + Math.cos(player.bob * 0.5) * 0.012 * bobA, vmPos.y + Math.abs(Math.sin(player.bob * 0.5)) * 0.012 * bobA, vmPos.z + kick * 0.06);

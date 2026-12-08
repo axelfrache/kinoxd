@@ -1,20 +1,17 @@
 import * as THREE from 'three';
 import { cloneSkinned, loadCharacters, type LoadedModel } from './assets';
 import type { PeerSnap } from '../net/protocol';
+import { WEAPONS, heldModel, papDef } from './weapons';
 
-// The Zombie Apocalypse Kit characters carry every kit weapon parented to the hand bone;
-// the avatar shows the one closest to what the player holds and hides the rest.
-const HELD: Record<string, string> = {
-  pistol: 'Pistol', revolver: 'Pistol', smg: 'SMG', rifle: 'Rifle', rifleLong: 'Rifle',
-  shotgun: 'Shotgun', shotgunShort: 'Shotgun', wonder: 'Rifle',
-};
+// The Zombie Apocalypse Kit characters carry oversized kit props (a pistol is over half their height).
+// They are all hidden; the avatar holds the player's actual weapon model instead, at the props' grip.
 const PROPS = ['Axe', 'Guitar', 'Knife', 'Pistol', 'Rifle', 'Shotgun', 'SMG', 'Spear', 'WoodenBat_Barbed', 'WoodenBat_Saw'];
 const HEIGHT = 1.8;
 const STATE_COLOR = ['#f2efe6', '#ffb347', '#ff5a4a'];
 
 export interface Avatar {
   id: number; name: string; root: THREE.Group; mixer: THREE.AnimationMixer;
-  acts: Record<string, THREE.AnimationAction>; cur: string; props: Record<string, THREE.Object3D>;
+  acts: Record<string, THREE.AnimationAction>; cur: string; hand: THREE.Group; held: THREE.Object3D | null; heldKey: string;
   label: THREE.Sprite; labelCtx: CanvasRenderingContext2D; labelTex: THREE.CanvasTexture;
   target: THREE.Vector3; yaw: number; snap: PeerSnap | null; shownState: number;
 }
@@ -38,8 +35,13 @@ export class Avatars {
 
   async load() {
     this.models = await loadCharacters();
+    // measure the body only: the hidden props (spear, guitar) would make the box much taller
     this.scale = this.models.map(m => {
+      const props = PROPS.map(n => m.scene.getObjectByName(n)).filter((o): o is THREE.Object3D => !!o?.parent);
+      const parents = props.map(o => o.parent!);
+      props.forEach(o => o.removeFromParent());
       const b = new THREE.Box3().setFromObject(m.scene), s = new THREE.Vector3(); b.getSize(s);
+      props.forEach((o, i) => parents[i].add(o));
       return HEIGHT / (s.y || 1);
     });
   }
@@ -50,8 +52,18 @@ export class Avatars {
     const body = cloneSkinned(model.scene); body.scale.setScalar(this.scale[ci]);
     body.traverse(o => { if ((o as THREE.Mesh).isMesh) o.frustumCulled = false; });
     const root = new THREE.Group(); root.add(body);
-    const props: Record<string, THREE.Object3D> = {};
-    for (const n of PROPS) { const o = body.getObjectByName(n); if (o) { props[n] = o; o.visible = false; } }
+    // hide the kit props and their outline hulls (unnamed siblings sharing the prop's geometry)
+    const propGeo = new Set<THREE.BufferGeometry>();
+    for (const n of PROPS) { const o = body.getObjectByName(n) as THREE.Mesh | undefined; if (o) { o.visible = false; if (o.geometry) propGeo.add(o.geometry); } }
+    body.traverse(o => { if (o.userData.outline && propGeo.has((o as THREE.Mesh).geometry)) o.visible = false; });
+    // weapon socket: same parent bone and grip transform as the kit's gun props
+    const ref = body.getObjectByName('Pistol'), hand = new THREE.Group();
+    if (ref?.parent) { hand.position.copy(ref.position); hand.quaternion.copy(ref.quaternion); ref.parent.add(hand); }
+    else root.add(hand);
+    // weapon models are in metres: cancel the body's scale and any armature scale above the hand bone
+    root.updateMatrixWorld(true);
+    const ws = new THREE.Vector3(); (hand.parent ?? root).getWorldScale(ws);
+    hand.scale.setScalar(1 / (ws.x || 1));
     const mixer = new THREE.AnimationMixer(body), acts: Record<string, THREE.AnimationAction> = {};
     for (const c of model.clips) acts[c.name] = mixer.clipAction(c);
     if (acts.Death) { acts.Death.setLoop(THREE.LoopOnce, 1); acts.Death.clampWhenFinished = true; }
@@ -62,7 +74,7 @@ export class Avatars {
     const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex, depthWrite: false, transparent: true }));
     label.scale.set(2.0, 0.25, 1); label.position.y = HEIGHT + 0.35; root.add(label);
 
-    const a: Avatar = { id, name, root, mixer, acts, cur: '', props, label, labelCtx, labelTex,
+    const a: Avatar = { id, name, root, mixer, acts, cur: '', hand, held: null, heldKey: '', label, labelCtx, labelTex,
       target: new THREE.Vector3(0, 0, 3), yaw: 0, snap: null, shownState: 0 };
     drawLabel(a, 0);
     root.visible = false; // until the first state arrives
@@ -79,8 +91,15 @@ export class Avatars {
     const a = this.list.get(id); if (!a) return;
     if (!a.snap) { a.root.position.set(...s.p); a.root.rotation.y = s.yaw + Math.PI; a.root.visible = true; }
     a.snap = s; a.target.set(...s.p); a.yaw = s.yaw;
-    const held = HELD[s.m] ?? 'Pistol';
-    for (const [n, o] of Object.entries(a.props)) o.visible = s.st === 0 && n === held;
+    const key = s.m + ':' + s.l;
+    if (key !== a.heldKey) {
+      a.heldKey = key;
+      if (a.held) a.hand.remove(a.held);
+      const base = WEAPONS[s.m];
+      a.held = base ? heldModel(s.l ? papDef(base, s.l) : base) : null;
+      if (a.held) a.hand.add(a.held);
+    }
+    if (a.held) a.held.visible = s.st === 0;
     if (a.shownState !== s.st) { a.shownState = s.st; drawLabel(a, s.st); }
   }
 
