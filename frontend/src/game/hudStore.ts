@@ -41,6 +41,10 @@ export interface HudState {
   banner: { html: string; on: boolean };
   hit: { id: number; kill: boolean };
   nukeId: number;
+  // co-op
+  overTitle: string;
+  team: { name: string; pts: number; st: number }[];
+  life: string;
 }
 
 const initial: HudState = {
@@ -50,6 +54,7 @@ const initial: HudState = {
   wname: '', wcolor: '', mag: '', res: '', magLow: false, reloadHint: '',
   vignette: 0, crossOpacity: 1, crossGap: 8, prompt: '', bossPct: null, powers: [],
   edgeL: false, edgeR: false, banner: { html: '', on: false }, hit: { id: 0, kill: false }, nukeId: 0,
+  overTitle: 'YOU DIED', team: [], life: '',
 };
 
 const same = (a: unknown, b: unknown) =>

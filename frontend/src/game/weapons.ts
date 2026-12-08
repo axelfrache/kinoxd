@@ -20,12 +20,12 @@ export interface WeaponDef {
 }
 
 export const WEAPONS: Record<string, WeaponDef> = {
-  pistol:  { id: 'pistol',  name: 'VEX-9',        papName: 'FANG',          model: 'pistol',  dmg: 42,  head: 2.5, rpm: 400, auto: false, mag: 8,   reserve: 80,  reload: 1.5, spread: 0.012, pellets: 1, range: 60, kick: 0.05,  recoil: [0.014, 0.004, 0],      cost: 0,    ammo: 0,   len: 0.3,  penetration: 1, sound: 'pistol' },
+  pistol:  { id: 'pistol',  name: 'VEX-9',        papName: 'FANG',          model: 'pistol',  dmg: 42,  head: 2.5, rpm: 400, auto: false, mag: 8,   reserve: 80,  reload: 1.5, spread: 0.012, pellets: 1, range: 60, kick: 0.05,  recoil: [0.014, 0.004, 0],      cost: 0,    ammo: 0,   len: 0.21, penetration: 1, sound: 'pistol' },
   shotgun: { id: 'shotgun', name: 'SAWBACK 12',   papName: 'HELLMOUTH',   model: 'shotgun', dmg: 38,  head: 1.6, rpm: 75,  auto: false, mag: 6,   reserve: 42,  reload: 2.6, spread: 0.07,  pellets: 8, range: 18, kick: 0.16,  recoil: [0.055, 0.012, 0],      cost: 500,  ammo: 250, len: 0.7,  penetration: 0, sound: 'shotgun' },
   smg:     { id: 'smg',     name: 'KESTREL',      papName: 'HORNET',           model: 'smg',     dmg: 48,  head: 2.0, rpm: 780, auto: true,  mag: 32,  reserve: 192, reload: 2.0, spread: 0.03,  pellets: 1, range: 40, kick: 0.035, recoil: [0.007, 0.007, -0.001], cost: 1000, ammo: 500, len: 0.5,  penetration: 1, sound: 'smg' },
   ar:      { id: 'ar',      name: 'RAVAGER',      papName: 'ROYAL RAVAGER',   model: 'rifle',   dmg: 95,  head: 2.2, rpm: 600, auto: true,  mag: 30,  reserve: 210, reload: 2.4, spread: 0.018, pellets: 1, range: 80, kick: 0.05,  recoil: [0.011, 0.004, 0.0018], cost: 1400, ammo: 700, len: 0.75, penetration: 2, sound: 'ar' },
   lmg:     { id: 'lmg',     name: 'MASTODON',     papName: 'COLOSSUS',          model: 'rifleLong', accessory: 'bipod', dmg: 130, head: 2.0, rpm: 650, auto: true,  mag: 100, reserve: 400, reload: 4.2, spread: 0.028, pellets: 1, range: 80, kick: 0.06,  recoil: [0.013, 0.007, 0.002],  cost: 0,    ammo: 0,   len: 0.85, penetration: 3, sound: 'ar' },
-  magnum:  { id: 'magnum',  name: 'RAM .50',      papName: 'JUDGMENT',         model: 'revolver', dmg: 320, head: 3.0, rpm: 200, auto: false, mag: 6,   reserve: 48,  reload: 2.2, spread: 0.008, pellets: 1, range: 80, kick: 0.2,   recoil: [0.07, 0.012, 0],       cost: 0,    ammo: 0,   len: 0.36, penetration: 3, sound: 'shotgun' },
+  magnum:  { id: 'magnum',  name: 'RAM .50',      papName: 'JUDGMENT',         model: 'revolver', dmg: 320, head: 3.0, rpm: 200, auto: false, mag: 6,   reserve: 48,  reload: 2.2, spread: 0.008, pellets: 1, range: 80, kick: 0.2,   recoil: [0.07, 0.012, 0],       cost: 0,    ammo: 0,   len: 0.28, penetration: 3, sound: 'shotgun' },
   breacher:{ id: 'breacher',name: 'RIPPER',       papName: 'SHREDDER',     model: 'shotgunShort', dmg: 70,  head: 1.6, rpm: 220, auto: true,  mag: 12,  reserve: 72,  reload: 3.0, spread: 0.06,  pellets: 8, range: 20, kick: 0.12,  recoil: [0.04, 0.014, 0],       cost: 0,    ammo: 0,   len: 0.75, penetration: 1, sound: 'shotgun' },
   raygun:  { id: 'raygun',  name: 'RAY GUN',     papName: 'PORPHYRY',    wonder: 'ray',     dmg: 1000, head: 1.5, rpm: 180, auto: false, mag: 20, reserve: 160, reload: 2.8, spread: 0, pellets: 1, range: 80, kick: 0.08, recoil: [0.02, 0.004, 0], splash: 2.2, splashDmg: 400, bolt: 0x5dff6a, len: 0.32, sound: 'ray' },
   thunder: { id: 'thunder', name: 'THUNDER CANNON', papName: 'ZEUS',           wonder: 'thunder', dmg: 0, head: 1, rpm: 60, auto: false, mag: 2, reserve: 12, reload: 3.6, spread: 0, pellets: 1, range: 13, kick: 0.3, recoil: [0.13, 0.02, 0], bolt: 0x9fe6ff, len: 0.62, sound: 'thunder' },
@@ -154,6 +154,9 @@ export const viewScale = (def: WeaponDef) => (def.wonder ? 0.62 : 1);
 
 /** Distance of the back of the weapon in front of the eye when aiming down sights. */
 export const ADS_Z = -0.24;
+/** Handguns are held at arm's length, so further from the eye than long guns. */
+export const viewHip = (def: WeaponDef) => oneHanded(def) ? new THREE.Vector3(0.15, -0.13, -0.36) : new THREE.Vector3(0.17, -0.15, -0.3);
+export const viewAdsZ = (def: WeaponDef) => oneHanded(def) ? -0.3 : ADS_Z;
 /** Angle (rad) between the crosshair and the top of the muzzle when aiming. */
 export const ADS_CLEARANCE = 0.015;
 
@@ -174,13 +177,46 @@ export function adsOffset(box: THREE.Box3, scale: number, z = ADS_Z, clearance =
 // The left elbow sits well out to the left so the forearm crosses toward the bottom-left corner instead of hanging straight down.
 const R_ELBOW = new THREE.Vector3(0.14, -0.32, 0.32), L_ELBOW = new THREE.Vector3(-0.38, -0.34, 0.12);
 
+const gripSpec = (def: WeaponDef): GripSpec =>
+  def.wonder ? (def.wonder === 'ray' ? { grip: WONDER_GRIP.grip } : WONDER_GRIP) : GRIPS[def.model!] ?? WONDER_GRIP;
+/** Point of a gun model's box given as fractions: f of the length from the muzzle, v of the height from the top. */
+const boxPoint = (gb: THREE.Box3, f: number, v: number) =>
+  new THREE.Vector3((gb.min.x + gb.max.x) / 2, gb.max.y - v * (gb.max.y - gb.min.y), gb.min.z + f * (gb.max.z - gb.min.z));
+
+/**
+ * Model axes (barrel -Z, top +Y) → the hand socket of the kit characters, where the barrel runs along -X and
+ * the top along +Z, then pitched down so the gun follows the forearm of the "Idle_Gun" / "Run_Gun" poses.
+ */
+export const HELD_PITCH = -0.5;
+const HELD_FRAME = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), HELD_PITCH).multiply(
+  new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+    new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0))));
+
+/** One-handed weapons: held further out in first person, a single hand on the grip. */
+export const oneHanded = (def: WeaponDef) => ['pistol', 'magnum', 'raygun'].includes(def.id);
+
+/**
+ * A weapon model for another player's avatar: the same model as in first person, scaled to a
+ * 1.8 m body, with the grip at the origin, in the frame of the Zombie Apocalypse Kit characters' hand socket.
+ */
+export function heldModel(def: WeaponDef) {
+  const gun = gunModel(def), gb = (gun.userData.gunBox as THREE.Box3 | undefined) ?? (gun.userData.box as THREE.Box3);
+  const [gf, gv] = gripSpec(def).grip;
+  gun.position.copy(boxPoint(gb, gf, gv)).negate();
+  const g = new THREE.Group(); g.add(gun);
+  g.quaternion.copy(HELD_FRAME);
+  g.scale.setScalar(oneHanded(def) ? 1.5 : 1.25);                // chunky stylised bodies with big hands: real sizes look like toys
+  const holder = new THREE.Group(); holder.add(g);
+  return holder;
+}
+
 function addHands(g: THREE.Group, def: WeaponDef, gb: THREE.Box3) {
-  const spec = def.wonder ? (def.wonder === 'ray' ? { grip: WONDER_GRIP.grip } : WONDER_GRIP) : GRIPS[def.model!] ?? WONDER_GRIP;
+  const spec = gripSpec(def);
   const L = gb.max.z - gb.min.z, H = gb.max.y - gb.min.y, W = gb.max.x - gb.min.x;
-  const at = (f: number, v: number) => new THREE.Vector3((gb.min.x + gb.max.x) / 2, gb.max.y - v * H, gb.min.z + f * L);
+  const at = (f: number, v: number) => boxPoint(gb, f, v);
 
   const [gf, gv, tilt] = spec.grip;
-  const gd = Math.min(0.05, L * 0.14), gw = Math.min(0.045, W * 0.6);
+  const gd = THREE.MathUtils.clamp(L * 0.14, 0.042, 0.05), gw = THREE.MathUtils.clamp(W * 0.6, 0.034, 0.045); // hands stay hand-sized on small guns
   const rh = gripHand(gw, gd); rh.position.copy(at(gf, gv)); rh.rotation.x = tilt; g.add(rh);
   const wristOf = (hand: THREE.Group) => (hand.userData.wrist as THREE.Vector3).clone().applyEuler(hand.rotation).add(hand.position);
   g.add(forearm(wristOf(rh), R_ELBOW));

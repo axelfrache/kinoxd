@@ -107,3 +107,14 @@ export function instance(key: ModelKey): THREE.Object3D {
   const m = A.models[key]; if (!m) return new THREE.Group();
   return m.skinned ? SkeletonUtils.clone(m.scene) : m.scene.clone();
 }
+
+// ---------- Player characters (co-op avatars), loaded only when a multiplayer game starts ----------
+export const CHARACTERS = ['Shaun', 'Lis', 'Matt', 'Sam'] as const;
+let charsP: Promise<LoadedModel[]> | null = null;
+export function loadCharacters() {
+  return charsP ??= Promise.all(CHARACTERS.map(n => loader.loadAsync(U + `Characters/glTF/Characters_${n}.gltf`).then(g => {
+    prepMaterials(g.scene); addOutline(g.scene, 0.012);
+    return { scene: g.scene, clips: g.animations, skinned: true };
+  })));
+}
+export const cloneSkinned = (o: THREE.Object3D) => SkeletonUtils.clone(o);
