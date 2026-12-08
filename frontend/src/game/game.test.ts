@@ -1,0 +1,68 @@
+import { describe, expect, it, vi } from 'vitest';
+import { collideCircle, type Collider } from './world';
+import { WEAPONS, papDef, PAP_COST, BOX_POOL } from './weapons';
+import { createHudStore } from './hudStore';
+
+const wall = (minX: number, minZ: number, maxX: number, maxZ: number, active = true, type = 'wall'): Collider =>
+  ({ minX, minZ, maxX, maxZ, active, type });
+
+describe('collideCircle', () => {
+  it('pushes a circle out of a wall', () => {
+    const p = { x: 0.2, z: 0 };
+    collideCircle(p, 0.35, [wall(0.4, -1, 1, 1)], false);
+    expect(p.x).toBeCloseTo(0.05);
+    expect(p.z).toBe(0);
+  });
+
+  it('ignores inactive colliders, and windows when asked', () => {
+    const p = { x: 0.2, z: 0 };
+    collideCircle(p, 0.35, [wall(0.4, -1, 1, 1, false), wall(0.4, -1, 1, 1, true, 'window')], true);
+    expect(p).toEqual({ x: 0.2, z: 0 });
+  });
+
+  it('ejects a centre that is inside the box through the nearest face', () => {
+    const p = { x: 0.9, z: 0 };
+    collideCircle(p, 0.35, [wall(0, -1, 1, 1)], false);
+    expect(p.x).toBeCloseTo(1.35);
+  });
+});
+
+describe('Pack-à-Punch', () => {
+  it('scales damage, magazine and reserve per level', () => {
+    const base = WEAPONS.smg;
+    const l1 = papDef(base, 1), l3 = papDef(base, 3);
+    expect(l1.name).toBe('FRELON I');
+    expect(l1.dmg).toBe(base.dmg * 2);
+    expect(l1.mag).toBe(Math.round(base.mag * 1.5));
+    expect(l1.reserve).toBe(base.reserve * 2);
+    expect(l1.aat).toBe(false);
+    expect(l3.dmg).toBe(base.dmg * 4.5);
+    expect(l3.rpm).toBeCloseTo(base.rpm * 1.15);
+    expect(l3.aat).toBe(true);
+  });
+
+  it('upgrades wonder weapons with their own rules', () => {
+    expect(papDef(WEAPONS.wunder, 2).chain).toBe(22);
+    expect(papDef(WEAPONS.thunder, 3).mag).toBe(5);
+    expect(papDef(WEAPONS.raygun, 1).splashDmg).toBe(1000);
+  });
+
+  it('has a cost for each of the three levels and a valid box pool', () => {
+    expect(PAP_COST).toEqual([5000, 7500, 10000]);
+    for (const id of BOX_POOL) expect(WEAPONS[id]).toBeDefined();
+  });
+});
+
+describe('hud store', () => {
+  it('notifies only when a value actually changes', () => {
+    const hud = createHudStore(), f = vi.fn();
+    hud.subscribe(f);
+    hud.set({ points: 500 });
+    expect(f).not.toHaveBeenCalled();
+    hud.set({ points: 510 });
+    hud.set({ perks: [{ letter: 'C', color: '#ff7a5a' }] });
+    hud.set({ perks: [{ letter: 'C', color: '#ff7a5a' }] });
+    expect(f).toHaveBeenCalledTimes(2);
+    expect(hud.get().points).toBe(510);
+  });
+});
