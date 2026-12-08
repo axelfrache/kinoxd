@@ -20,20 +20,28 @@ concurrency:
 
 jobs:
   checks:
-    name: frontend / ${{ matrix.check }}
+    name: ${{ matrix.app }} / ${{ matrix.check }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - check: build
+          - app: frontend
+            check: build
             command: npm run build
-          - check: test
+          - app: frontend
+            check: test
+            command: npm run test
+          - app: backend
+            check: build
+            command: npm run typecheck && npm run build
+          - app: backend
+            check: test
             command: npm run test
 
     defaults:
       run:
-        working-directory: frontend
+        working-directory: ${{ matrix.app }}
 
     steps:
       - name: Checkout
@@ -42,20 +50,28 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
-          node-version-file: frontend/.node-version
+          node-version-file: ${{ matrix.app }}/.node-version
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
 
-      - name: Install frontend dependencies
+      - name: Install ${{ matrix.app }} dependencies
         run: npm ci
 
       - name: Run ${{ matrix.check }}
         run: ${{ matrix.command }}
 
   image:
-    name: Image / frontend
+    name: Image / ${{ matrix.app }}
     needs: [checks]
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: frontend
+            image: ghcr.io/${{ github.repository }}
+          - app: backend
+            image: ghcr.io/${{ github.repository }}-server
 
     steps:
       - name: Checkout
@@ -76,7 +92,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ${{ matrix.image }}
           flavor: |
             latest=${{ github.ref == 'refs/heads/main' }}
           tags: |
@@ -89,9 +105,9 @@ jobs:
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
-          context: ./frontend
+          context: ./${{ matrix.app }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=frontend
-          cache-to: type=gha,mode=max,scope=frontend
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}

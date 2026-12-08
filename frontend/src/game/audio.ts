@@ -9,9 +9,16 @@ export function initAudio() {
   const d = nbuf.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 }
+let vol = 1;
+/** Plays the sounds made inside `f` at a reduced volume (sounds made by other players, far away). */
+export function withVolume(v: number, f: () => void) {
+  if (v <= 0.02) return;
+  const prev = vol; vol = Math.min(1, v);
+  try { f(); } finally { vol = prev; }
+}
 function env(g: GainNode, t: number, a: number, dur: number, peak: number) {
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(peak, t + a);
+  g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak * vol), t + a);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 }
 function noise(dur: number, f: number, q: number, peak: number, type: BiquadFilterType = 'bandpass', f2?: number | null, delay = 0) {

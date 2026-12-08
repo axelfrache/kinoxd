@@ -3,4 +3,11 @@ services:
     build: ./frontend
     ports:
       - "8080:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  # co-op lobby / relay server, reached by the frontend's nginx at /ws
+  backend:
+    build: ./backend
     restart: unless-stopped

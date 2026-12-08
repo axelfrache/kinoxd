@@ -5,4 +5,6 @@ export default defineConfig({
   plugins: [react()],
   base: './',
   build: { target: 'es2022', chunkSizeWarningLimit: 1200 },
+  // co-op: `npm run dev` in backend/ serves the lobby / relay WebSocket on :8081
+  server: { proxy: { '/ws': { target: 'ws://localhost:8081', ws: true } } },
 });

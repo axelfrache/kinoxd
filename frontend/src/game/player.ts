@@ -10,6 +10,8 @@ export class Player {
   onGround = true; bob = 0; moving = false; sprinting = false; ads = false;
   /** Set by the game while the fire button is held: shooting cancels the sprint. */
   firing = false;
+  /** Co-op: knocked down, waiting for a teammate to revive them (camera on the floor, cannot move). */
+  down = false;
   alive = true; shake = 0; r = 0.35; punch = 0;
   slideT = 0; slideCd = 0; slideMax = 0.75; slideDir = new THREE.Vector3(); eye = 1.62; crouching = false;
   sens = 1; fast = false;
@@ -63,12 +65,12 @@ export class Player {
     this.shake = Math.max(0, this.shake - dt * 3);
     this.punch -= this.punch * Math.min(1, dt * 14);
 
-    const eyeT = this.slideT > 0 ? 0.95 : this.crouching ? 1.15 : 1.62;
+    const eyeT = this.down ? 0.45 : this.slideT > 0 ? 0.95 : this.crouching ? 1.15 : 1.62;
     this.eye += (eyeT - this.eye) * Math.min(1, dt * 14);
     const by = this.moving && this.slideT <= 0 ? Math.sin(this.bob) * 0.045 : 0;
     this.cam.position.set(this.pos.x, this.pos.y + this.eye + by, this.pos.z);
     const sh = this.shake * 0.05;
-    const roll = this.slideT > 0 ? 0.07 : 0;
+    const roll = this.down ? 0.35 : this.slideT > 0 ? 0.07 : 0;
     this.cam.rotation.set(this.pitch + this.punch + (Math.random() - 0.5) * sh, this.yaw + (Math.random() - 0.5) * sh, roll);
   }
   hurt(d: number) {

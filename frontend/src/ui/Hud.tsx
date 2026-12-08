@@ -81,6 +81,24 @@ function BottomRight({ hud }: P) {
   );
 }
 
+const LIFE_LABEL = ['', 'DOWN', 'DEAD'];
+function Team({ hud }: P) {
+  const team = useHud(hud, s => s.team);
+  if (!team.length) return null;
+  return (
+    <div id="team">
+      {team.map(t => (
+        <div key={t.name} className={'mate st' + t.st}><span>{t.name}</span><b>{t.st ? LIFE_LABEL[t.st] : t.pts}</b></div>
+      ))}
+    </div>
+  );
+}
+
+function Life({ hud }: P) {
+  const msg = useHud(hud, s => s.life);
+  return msg ? <div id="life">{msg}</div> : null;
+}
+
 export function Hud({ hud }: P) {
   const vignette = useHud(hud, s => s.vignette), nukeId = useHud(hud, s => s.nukeId);
   return (
@@ -96,6 +114,8 @@ export function Hud({ hud }: P) {
       <Boss hud={hud} />
       <BottomLeft hud={hud} />
       <BottomRight hud={hud} />
+      <Team hud={hud} />
+      <Life hud={hud} />
     </div>
   );
 }
