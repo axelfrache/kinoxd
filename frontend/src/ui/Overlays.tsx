@@ -1,12 +1,14 @@
 import { useHud, type HudStore } from '../game/hudStore';
 import type { GameApi } from '../game/game';
+import { MODES, type GameMode } from '../game/modes';
 
 type P = { hud: HudStore; game: () => GameApi | null };
 
 export function StartScreen({ hud, game }: P) {
   const hidden = useHud(hud, s => s.startHidden), cta = useHud(hud, s => s.cta), ready = useHud(hud, s => s.ready);
+  const play = (mode: GameMode) => { if (ready) game()?.start(mode); };
   return (
-    <div id="start" className={'overlay' + (hidden ? ' hidden' : '')} onClick={() => { if (ready) game()?.start(); }}>
+    <div id="start" className={'overlay' + (hidden ? ' hidden' : '')}>
       <div className="card">
         <h1>KINOXD</h1>
         <p>Survive as many rounds as you can. Barricade the windows, buy weapons off the walls, open the door to the warehouse.</p>
@@ -21,7 +23,16 @@ export function StartScreen({ hud, game }: P) {
           <b>1 / 2 · Wheel</b><span>Switch weapon</span>
           <b>Arrows</b><span>Turn the camera (fallback)</span>
         </div>
-        <div className="cta" id="cta">{cta}</div>
+        {ready ? (
+          <div className="modes">
+            <button className="btn mode" onClick={() => play('classic')}>
+              {MODES.classic.label}<small>Start at round 1 · perks available</small>
+            </button>
+            <button className="btn mode hell" onClick={() => play('hell')}>
+              {MODES.hell.label}<small>Start at round {MODES.hell.startRound} · up to {MODES.hell.maxAlive} zombies · no perks</small>
+            </button>
+          </div>
+        ) : <div className="cta" id="cta">{cta}</div>}
       </div>
     </div>
   );
@@ -57,11 +68,12 @@ export function PauseMenu({ hud, game }: P) {
 }
 
 export function GameOver({ hud, game }: P) {
-  const visible = useHud(hud, s => s.overVisible), st = useHud(hud, s => s.stats);
+  const visible = useHud(hud, s => s.overVisible), st = useHud(hud, s => s.stats), mode = useHud(hud, s => s.mode);
   return (
     <div id="over" className={'overlay' + (visible ? '' : ' hidden')} onClick={() => game()?.restart()}>
       <div className="card">
         <h1>YOU<br />DIED</h1>
+        {mode === 'hell' && <div className="modeTag">{MODES.hell.label}</div>}
         <div className="stats">
           {st && <>
             <div>ROUNDS<b>{st.rounds}</b></div>

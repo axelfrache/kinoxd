@@ -58,6 +58,12 @@ a{color:#e8b04a}a:hover{color:#ffd27a}
 @keyframes blink{50%{opacity:.4}}
 .btn{font-family:'Saira Extra Condensed';font-weight:700;font-size:clamp(20px,4vh,28px);letter-spacing:.12em;background:transparent;color:#f2efe6;border:2px solid #f2efe6;padding:clamp(4px,1vh,8px) 0;cursor:pointer}
 .btn:hover{background:#c42a22;border-color:#c42a22}
+.modes{display:flex;gap:16px;flex-wrap:wrap;justify-content:center}
+.btn.mode{display:flex;flex-direction:column;align-items:center;padding:clamp(6px,1.4vh,12px) 28px;min-width:220px}
+.btn.mode small{font-family:inherit;font-weight:400;font-size:clamp(12px,1.9vh,15px);letter-spacing:.04em;opacity:.75}
+.btn.mode.hell{color:#ff5a4a;border-color:#c42a22}
+.btn.mode.hell:hover{color:#f2efe6}
+.modeTag{font-family:'Saira Extra Condensed';font-weight:900;letter-spacing:.2em;color:#ff5a4a;font-size:clamp(16px,2.6vh,22px)}
 .stats{display:grid;grid-template-columns:repeat(4,auto);gap:4px 32px;font-size:16px;letter-spacing:.1em;white-space:nowrap}
 .stats b{display:block;font-family:'Saira Extra Condensed';font-size:44px;color:#f2efe6}
 /* --- inline styles of the original moved here --- */
