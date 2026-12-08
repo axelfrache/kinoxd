@@ -59,7 +59,7 @@ export interface Door {
 }
 export interface WallBuy { def: WeaponDef; pos: THREE.Vector3; group: THREE.Group }
 export interface PerkDef { id: string; name: string; desc: string; cost: number; color: number; glow: number; letter: string }
-export interface PerkMachine extends PerkDef { pos: THREE.Vector3; group: THREE.Group; light: THREE.PointLight }
+export interface PerkMachine extends PerkDef { pos: THREE.Vector3; group: THREE.Group; light: THREE.PointLight; body: THREE.Object3D; collider: Collider }
 interface CeilLight { l: THREE.PointLight; p: THREE.Mesh; base: number; flicker: boolean; t: number }
 export interface MysteryBox { pos: THREE.Vector3; chest: THREE.Object3D; light: THREE.PointLight; beam: THREE.Mesh; cost: number }
 
@@ -71,6 +71,8 @@ export interface World {
   prop(key: ModelKey, x: number, z: number, ry?: number, size?: number | null, collide?: boolean, y?: number): THREE.Object3D;
   addWallBuy(def: WeaponDef, pos: THREE.Vector3, normal: THREE.Vector3): WallBuy;
   addPerk(p: PerkDef, x: number, z: number): PerkMachine;
+  /** Takes every perk machine out of the map (Hell mode). */
+  removePerks(): void;
   addBlood(x: number, z: number): void;
   openDoor(door: Door): void;
   update(dt: number, t: number): void;
@@ -258,9 +260,17 @@ export function buildWorld(scene: THREE.Scene): World {
     panel.position.y = 1.3; g.add(panel);
     const l = new THREE.PointLight(p.glow, 6, 5, 1.5); l.position.set(0, 1.6, 0); g.add(l);
     scene.add(g); W.solids.push(body);
-    col(x - 0.55, z - 0.4, x + 0.55, z + 0.4);
-    const pk = { ...p, pos: new THREE.Vector3(x, 0, z), group: g, light: l };
+    const collider = col(x - 0.55, z - 0.4, x + 0.55, z + 0.4);
+    const pk = { ...p, pos: new THREE.Vector3(x, 0, z), group: g, light: l, body, collider };
     W.perks.push(pk); return pk;
+  };
+
+  W.removePerks = () => {
+    for (const p of W.perks) {
+      scene.remove(p.group); p.collider.active = false;
+      const i = W.solids.indexOf(p.body); if (i >= 0) W.solids.splice(i, 1);
+    }
+    W.perks.length = 0;
   };
 
   W.addBlood = (x, z) => {

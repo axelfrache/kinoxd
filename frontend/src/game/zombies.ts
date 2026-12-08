@@ -21,6 +21,7 @@ type AnimKey = keyof typeof ANIM;
 const scaleCache: Record<string, number> = {};
 const hitMat = new THREE.MeshBasicMaterial({ visible: false });
 const R = 0.35, tmp = new THREE.Vector3();
+const FAR_ANIM_HZ = 12;
 
 export interface KillOpts { shock?: boolean; burn?: boolean; fling?: THREE.Vector3 | null; head?: boolean; noPoints?: boolean; pts?: number }
 type ZMat = THREE.MeshLambertMaterial;
@@ -32,6 +33,7 @@ export interface Zombie {
   maxHp: number; baseEm: number; atk: number; flash: number; hitT: number; dead: boolean; deadT: number; plankT: number; climbT: number; groanT: number; doorPhase: boolean;
   win?: GameWindow; elite?: boolean; roarT?: number; windup?: number; enraged?: boolean;
   vel?: THREE.Vector3 | null; spin?: number; how?: KillOpts; burnT?: number;
+  outlines: THREE.Object3D[]; animAcc: number;
 }
 
 export class Zombies {
@@ -39,6 +41,8 @@ export class Zombies {
   onDeath?: (z: Zombie) => void;
   onSlam?: (z: Zombie) => void;
   onRoar?: (z: Zombie) => void;
+  /** Distance LOD: past outlineDist outlines are hidden, past animDist animations tick at FAR_ANIM_HZ. */
+  lod = { outlineDist: Infinity, animDist: Infinity };
 
   constructor(scene: THREE.Scene, world: World, sfx: Sfx) { this.scene = scene; this.world = world; this.sfx = sfx; }
   aliveCount() { let n = 0; for (const z of this.list) if (!z.dead) n++; return n; }
@@ -58,9 +62,10 @@ export class Zombies {
       scaleCache[typeKey] = ty.h / (s.y || 1);
     }
     obj.scale.multiplyScalar(scaleCache[typeKey]); root.add(obj);
-    const mats: ZMat[] = [];
+    const mats: ZMat[] = [], outlines: THREE.Object3D[] = [];
     obj.traverse(o => {
       const m = o as THREE.Mesh;
+      if (m.isMesh && m.userData.outline) outlines.push(m);
       if (m.isMesh && !m.userData.outline) { const c = (m.material as ZMat).clone(); m.material = c; mats.push(c); m.frustumCulled = false; }
     });
     const mixer = new THREE.AnimationMixer(obj), acts: Zombie['acts'] = {};
@@ -78,7 +83,8 @@ export class Zombies {
     root.add(body, head);
     const z: Zombie = { type: typeKey, ty, root, obj, mixer, acts, mats, body, head, headBone: ty.dog ? null : obj.getObjectByName('Head'),
       hp: hp * ty.hp, speed: speed * ty.spd, dmg: ty.dmg, state: 'inside', cur: null, curAct: null,
-      maxHp: hp * ty.hp, baseEm: 0, atk: 0.4, flash: 0, hitT: 0, dead: false, deadT: 0, plankT: 0, climbT: 0, groanT: 1 + Math.random() * 6, doorPhase: false };
+      maxHp: hp * ty.hp, baseEm: 0, atk: 0.4, flash: 0, hitT: 0, dead: false, deadT: 0, plankT: 0, climbT: 0, groanT: 1 + Math.random() * 6, doorPhase: false,
+      outlines, animAcc: Math.random() / FAR_ANIM_HZ };
     for (const m of [body, head]) { m.userData.zombie = z; m.userData.part = m === head ? 'head' : 'body'; this.hitMeshes.push(m); }
     this.scene.add(root); this.list.push(z);
     return z;
@@ -145,7 +151,7 @@ export class Zombies {
     const pr = W.roomAt(pp.x, pp.z);
     for (let i = this.list.length - 1; i >= 0; i--) {
       const z = this.list[i], p = z.root.position;
-      z.mixer.update(dt);
+      this.tickLod(z, Math.hypot(p.x - pp.x, p.z - pp.z), dt);
       if (z.flash > 0) { z.flash -= dt; if (z.flash <= 0) for (const m of z.mats) m.emissive.setHex(z.baseEm); }
       if (z.dead) {
         z.deadT += dt;
@@ -246,6 +252,14 @@ export class Zombies {
         z.head.position.set(tmp.x, tmp.y + 0.14, tmp.z);
       }
     }
+  }
+
+  /** Animation and outline level of detail: far zombies animate at a lower rate and lose their outline. */
+  tickLod(z: Zombie, dist: number, dt: number) {
+    const outline = dist < this.lod.outlineDist || !!z.elite;
+    if (z.outlines.length && z.outlines[0].visible !== outline) for (const o of z.outlines) o.visible = outline;
+    z.animAcc += dt;
+    if (dist < this.lod.animDist || z.elite || z.dead || z.animAcc >= 1 / FAR_ANIM_HZ) { z.mixer.update(z.animAcc); z.animAcc = 0; }
   }
 
   face(z: Zombie, dx: number, dz: number, dt: number) {

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import type { GameMode } from './modes';
 
 export interface Pop { id: number; n: number; dx: number }
 export interface Stats { rounds: number; kills: number; heads: number; points: number }
@@ -6,6 +7,7 @@ export interface Stats { rounds: number; kills: number; heads: number; points: n
 export interface HudState {
   // overlays
   phase: 'menu' | 'play' | 'over';
+  mode: GameMode;
   ready: boolean;
   cta: string;
   startHidden: boolean;
@@ -42,7 +44,7 @@ export interface HudState {
 }
 
 const initial: HudState = {
-  phase: 'menu', ready: false, cta: 'LOADING…', startHidden: false, paused: false, pauseStats: '',
+  phase: 'menu', mode: 'classic', ready: false, cta: 'LOADING…', startHidden: false, paused: false, pauseStats: '',
   overVisible: false, stats: null, fsLabel: 'FULLSCREEN', sens: 1,
   points: 500, pops: [], round: '', roundFlash: false, perks: [], nades: 0,
   wname: '', wcolor: '', mag: '', res: '', magLow: false, reloadHint: '',

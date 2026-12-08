@@ -8,6 +8,7 @@ import { Player } from './player';
 import { pierce } from './penetration';
 import { sfx, initAudio } from './audio';
 import type { HudStore, HudState } from './hudStore';
+import { MODES, zCount, zHp as baseHp, dogHp, isDogRound, type GameMode, type ModeRules } from './modes';
 
 interface InvWeapon { def: WeaponDef; base: WeaponDef; lvl: number; mag: number; reserve: number; inMachine?: boolean }
 type Interact =
@@ -20,7 +21,7 @@ interface TFx { m: THREE.Object3D; life: number; max: number; upd?: (k: number, 
 const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
 
 export interface GameApi {
-  start(): void; resume(): void; restart(): void; toggleFullscreen(): void; setSens(v: number): void; dispose(): void;
+  start(mode: GameMode): void; resume(): void; restart(): void; toggleFullscreen(): void; setSens(v: number): void; dispose(): void;
 }
 
 export async function createGame(container: HTMLElement, hud: HudStore): Promise<GameApi> {
@@ -448,8 +449,8 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   }
 
   // ---------- Rounds ----------
-  const zCount = (r: number) => r <= 4 ? [6, 8, 13, 18][r - 1] : Math.round(24 + (r - 5) * 3);
-  const zHp = (r: number) => r < 10 ? 150 + 100 * (r - 1) : Math.round(950 * Math.pow(1.1, r - 9));
+  let rules: ModeRules = MODES.classic;
+  const zHp = (r: number) => baseHp(r, rules.hpCap);
   function zSpeed(r: number) {
     if (Math.random() < Math.min(0.85, Math.max(0, (r - 3) * 0.12))) return 3.6 + Math.random() * 0.8;
     if (r >= 2 && Math.random() < 0.4) return 2.3 + Math.random() * 0.3;
@@ -457,15 +458,15 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   }
   function startRound() {
     G.round++; G.inRound = true; G.dropsRound = 0; G.repairPts = 0;
-    if (G.round > 1) G.nades = Math.min(4, G.nades + 2);
-    G.dogRound = G.round % 5 === 0;
+    if (G.round > rules.startRound) G.nades = Math.min(4, G.nades + 2);
+    G.dogRound = isDogRound(G.round, rules.startRound);
     G.toSpawn = G.dogRound ? 8 + (G.round / 5 - 1) * 4 : zCount(G.round); G.spawnT = G.dogRound ? 4 : 2;
     G.elitePending = !G.dogRound && G.round >= 6 && (G.round - 6) % 4 === 0 ? (G.round >= 18 ? 2 : 1) : 0;
     G.eliteAt = Math.floor(G.toSpawn * 0.6);
     hud.set({ round: String(G.round), roundFlash: true });
     later(() => hud.set({ roundFlash: false }), 1400);
     if (G.dogRound) { banner('ROUND ' + G.round, 'The dogs are loose', 3.5); sfx.nuke(); }
-    else banner('ROUND ' + G.round, G.round === 1 ? 'They are coming' : '', 3);
+    else banner('ROUND ' + G.round, G.round === rules.startRound ? rules.intro : '', 3);
     sfx.roundStart();
   }
   function spawnElite(p: THREE.Vector3) {
@@ -519,12 +520,12 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
           if (G.spawnT <= 0 && zombies.aliveCount() < 6) {
             const p = dogSpawnPoint();
             if (p) {
-              zombies.spawnDog(p, 100 + G.round * 25); G.toSpawn--;
+              zombies.spawnDog(p, dogHp(G.round, rules.hpCap)); G.toSpawn--;
               spawnLight.position.set(p.x, 1.5, p.z); spawnLight.intensity = 40; burst(p.clone().setY(0.8), 0xff7040, 14, 5); sfx.door();
             }
             G.spawnT = 1.2 + Math.random();
           }
-        } else if (G.spawnT <= 0 && zombies.aliveCount() < 24) {
+        } else if (G.spawnT <= 0 && zombies.aliveCount() < rules.maxAlive) {
           const wins = world.windows.filter(w => world.room(w.room).open);
           zombies.spawn(wins[Math.floor(Math.random() * wins.length)], zHp(G.round), zSpeed(G.round), G.round);
           G.toSpawn--; G.spawnT = Math.max(0.5, 2.2 - G.round * 0.12);
@@ -724,10 +725,13 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   });
   canvas.style.cursor = 'none';
   let started = false;
-  function start() {
+  function start(mode: GameMode) {
     if (started) return; started = true;
-    initAudio(); lock(); hud.set({ startHidden: true, phase: 'play' });
-    G.inv = []; give(WEAPONS.pistol); G.state = 'play'; startRound();
+    rules = MODES[mode];
+    zombies.lod = { outlineDist: rules.outlineDist, animDist: rules.animDist };
+    if (!rules.perks) world.removePerks();
+    initAudio(); lock(); hud.set({ startHidden: true, phase: 'play', mode });
+    G.inv = []; give(WEAPONS.pistol); G.state = 'play'; G.round = rules.startRound - 1; startRound();
   }
   function pause() {
     if (G.state !== 'play' || G.paused) return;

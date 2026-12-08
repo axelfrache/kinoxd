@@ -51,8 +51,10 @@ function Boss({ hud }: P) {
 
 function BottomLeft({ hud }: P) {
   const round = useHud(hud, s => s.round), flash = useHud(hud, s => s.roundFlash), perks = useHud(hud, s => s.perks);
+  const hell = useHud(hud, s => s.mode === 'hell');
   return (
     <div id="bl">
+      {hell && <div className="modeTag">HELL</div>}
       <div id="round" className={flash ? 'flash' : ''}>{round}</div>
       <div id="perks">{perks.map((p, i) => <div key={i} style={{ background: p.color }}>{p.letter}</div>)}</div>
     </div>
