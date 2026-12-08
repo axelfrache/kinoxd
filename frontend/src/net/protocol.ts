@@ -32,8 +32,8 @@ export type PeerAnim = 0 | 1 | 2 | 3;
 export type KillFx = 0 | 1 | 2;
 export type DropId = 'max' | 'x2' | 'insta' | 'nuke';
 
-/** m = held weapon id (WEAPONS key, '' for none), l = its Pack-a-Punch level. */
-export interface PeerSnap { p: Vec3; yaw: number; m: string; l: number; a: PeerAnim; st: LifeState; pts: number; kills: number }
+/** pt = view pitch, m = held weapon id (WEAPONS key, '' for none), l = its Pack-a-Punch level. */
+export interface PeerSnap { p: Vec3; yaw: number; pt: number; m: string; l: number; a: PeerAnim; st: LifeState; pts: number; kills: number }
 
 export type GameMsg =
   // host → all, ~15 Hz: zombies, round, barricades
