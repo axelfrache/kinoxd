@@ -5,6 +5,7 @@ import { buildTraps, buildPap, makeBolt, type Trap, type Pap, type TrapCtx } fro
 import { loadAll } from './assets';
 import { Zombies, type Zombie, type KillOpts } from './zombies';
 import { Player } from './player';
+import { pierce } from './penetration';
 import { sfx, initAudio } from './audio';
 import type { HudStore, HudState } from './hudStore';
 
@@ -222,26 +223,26 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   function hitscan(d: WeaponDef) {
     const spread = d.spread * (player.ads && d.pellets === 1 ? 0.3 : 1) * (player.moving ? 1.5 : 1) * (player.crouching ? 0.75 : 1) + G.bloom;
     G.bloom = Math.min(0.05, G.bloom + d.spread * 0.35);
-    const targets = [...zombies.hitMeshes, ...world.solids], hitZ = new Map<Zombie, { dmg: number; head: boolean; point: THREE.Vector3 }>();
+    const colliders = [...zombies.hitMeshes, ...world.solids], hitZ = new Map<Zombie, { dmg: number; head: boolean; point: THREE.Vector3 }>();
     for (let i = 0; i < d.pellets; i++) {
       const dir = new THREE.Vector3((Math.random() - 0.5) * 2 * spread, (Math.random() - 0.5) * 2 * spread, -1).normalize().applyQuaternion(camera.quaternion);
       ray.set(camera.position, dir); ray.far = d.range;
-      const h = ray.intersectObjects(targets, false)[0];
-      if (!h) continue;
-      const z = zOf(h.object);
-      if (z) {
-        const head = h.object.userData.part === 'head';
-        const e = hitZ.get(z) || { dmg: 0, head: false, point: h.point };
-        e.dmg += d.dmg * (head ? d.head : 1) * (G.perks.has('double') ? 2 : 1); e.head = e.head || head; hitZ.set(z, e);
-        burst(h.point, d.pap ? d.tint! : 0x6b8f3a, 4, 2.5);
-      } else burst(h.point, 0xffd9a0, 3, 2);
+      const { targets, wall } = pierce<Zombie, THREE.Vector3>(ray.intersectObjects(colliders, false), d.penetration ?? 0);
+      for (const t of targets) {
+        const e = hitZ.get(t.zombie) || { dmg: 0, head: false, point: t.point };
+        e.dmg += d.dmg * t.mult * (t.head ? d.head : 1) * (G.perks.has('double') ? 2 : 1); e.head = e.head || t.head; hitZ.set(t.zombie, e);
+        burst(t.point, d.pap ? d.tint! : 0x6b8f3a, 4, 2.5);
+      }
+      if (wall) burst(wall, 0xffd9a0, 3, 2);
     }
-    let any = false, kill = false;
+    let any = false, kill = false, first = true;
     for (const [z, e] of hitZ) {
       const r = damageZ(z, e.dmg, { head: e.head });
+      const isFirst = first; first = false;
       if (!r) continue; any = true;
       if (r.killed) { kill = true; if (e.head) burst(e.point, 0x4f6f2a, 12, 4); }
-      if (d.aat && G.time - G.aatT > 1.5 && Math.random() < 0.18) {
+      // lightning rounds (Pack-a-Punch III) only proc on the first zombie hit, not on every penetrated one
+      if (isFirst && d.aat && G.time - G.aatT > 1.5 && Math.random() < 0.18) {
         G.aatT = G.time; sfx.tesla();
         teslaChain(z, 5, 0xffd24a, e.point, Math.max(1500, zHp(G.round) * 0.9));
       }
