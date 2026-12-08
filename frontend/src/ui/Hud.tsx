@@ -43,7 +43,7 @@ function Boss({ hud }: P) {
   if (pct !== null) last.current = pct;
   return (
     <div id="boss" style={{ opacity: pct !== null ? 1 : 0 }}>
-      <div className="bossName">LE BOUCHER</div>
+      <div className="bossName">THE BUTCHER</div>
       <div className="bossTrack"><div id="bossBar" style={{ width: last.current + '%' }} /></div>
     </div>
   );
