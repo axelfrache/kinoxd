@@ -10,8 +10,11 @@ const MODELS = {
   zBasic: 'Characters/glTF/Zombie_Basic.gltf', zChubby: 'Characters/glTF/Zombie_Chubby.gltf',
   zArm: 'Characters/glTF/Zombie_Arm.gltf', zRib: 'Characters/glTF/Zombie_Ribcage.gltf',
   dog: 'Characters/glTF/Characters_GermanShepherd.gltf',
-  pistol: 'Weapons/glTF/Pistol.gltf', shotgun: 'Weapons/glTF/Shotgun.gltf', smg: 'Weapons/glTF/SMG.gltf',
-  rifle: 'Weapons/glTF/Rifle.gltf', knife: 'Weapons/glTF/Knife.gltf',
+  // Guns: Quaternius Ultimate Gun Pack (CC0), converted from OBJ, barrel toward +Z like the kit models
+  pistol: 'Weapons/glTF/Pistol_2.gltf', revolver: 'Weapons/glTF/Revolver_2.gltf',
+  shotgun: 'Weapons/glTF/Shotgun_1.gltf', shotgunShort: 'Weapons/glTF/Shotgun_ShortStock.gltf',
+  smg: 'Weapons/glTF/SubmachineGun_2.gltf', rifle: 'Weapons/glTF/AssaultRifle2_1.gltf', rifleLong: 'Weapons/glTF/AssaultRifle_5.gltf',
+  bipod: 'Weapons/glTF/Bipod.gltf', knife: 'Weapons/glTF/Knife.gltf',
   barrel: 'Environment/glTF/Barrel.gltf', chest: 'Environment/glTF/Chest_Special.gltf',
   pallet: 'Environment/glTF/Pallet.gltf', palletBroken: 'Environment/glTF/Pallet_Broken.gltf',
   blood1: 'Environment/glTF/Blood_1.gltf', blood2: 'Environment/glTF/Blood_2.gltf', blood3: 'Environment/glTF/Blood_3.gltf',
