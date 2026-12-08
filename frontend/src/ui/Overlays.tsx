@@ -8,7 +8,7 @@ export function StartScreen({ hud, game }: P) {
   return (
     <div id="start" className={'overlay' + (hidden ? ' hidden' : '')} onClick={() => { if (ready) game()?.start(); }}>
       <div className="card">
-        <h1>THE LAST<br />NIGHT</h1>
+        <h1>KINOXD</h1>
         <p>Survive as many rounds as you can. Barricade the windows, buy weapons off the walls, open the door to the warehouse.</p>
         <div className="keys">
           <b>WASD / ZQSD</b><span>Move · Shift sprint · Space jump</span>
