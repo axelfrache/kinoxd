@@ -208,7 +208,7 @@ export function buildTraps(scene: THREE.Scene, world: World) {
 export type Traps = ReturnType<typeof buildTraps>;
 
 /**
- * The Pack-a-Punch machine, assembled from Sci-Fi Essentials Kit props: a grilled crate as the base, the kit's
+ * The Overclock machine, assembled from Sci-Fi Essentials Kit props: a grilled crate as the base, the kit's
  * animated chest on top as the chamber (it opens to take the weapon), two barrels topped with glowing tubes.
  * Local +Z is the front. `slotLocal` = where the weapon floats above the open chest, `insideLocal` = in the chest.
  */

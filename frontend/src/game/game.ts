@@ -76,7 +76,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     quick:  { id: 'quick',  name: 'LIGHTNING SODA', desc: '2× faster reload', cost: 3000, color: 0x2b6f9a, glow: 0x6fd0ff, letter: 'L' },
     wind:   { id: 'wind',   name: 'PHOENIX TONIC',  desc: 'Get back up once after dying', cost: 500, color: 0x2f7a4a, glow: 0x7dffa8, letter: 'P' },
     energy: { id: 'energy', name: 'MARATHON MALT',  desc: 'Sprint +20% · longer, more frequent slides', cost: 2000, color: 0x9a7a1a, glow: 0xffd24a, letter: 'M' },
-    double: { id: 'double', name: 'DOUBLE TAP',     desc: 'Fire rate +33% · bullet damage ×2', cost: 2000, color: 0x8a4a1a, glow: 0xff9a3a, letter: 'D' },
+    double: { id: 'double', name: 'RAPID FIZZ',     desc: 'Fire rate +33% · bullet damage ×2', cost: 2000, color: 0x8a4a1a, glow: 0xff9a3a, letter: 'R' },
   };
   world.addPerk(PERKS.quick, 8.4, -8.5);
   world.addPerk(PERKS.wind, -8.4, 8.5);
@@ -302,7 +302,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
       const isFirst = first; first = false;
       if (!r) continue; any = true;
       if (r.killed) { kill = true; if (e.head) burst(e.point, 0x4f6f2a, 12, 4); }
-      // lightning rounds (Pack-a-Punch III) only proc on the first zombie hit, not on every penetrated one
+      // lightning rounds (Overclock III) only proc on the first zombie hit, not on every penetrated one
       if (isFirst && d.aat && G.time - G.aatT > 1.5 && Math.random() < 0.18) {
         G.aatT = G.time; sfx.tesla();
         teslaChain(z, 5, 0xffd24a, e.point, Math.max(1500, zHp(G.round) * 0.9));
@@ -697,8 +697,8 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
       if (P.state === 'working') return `Upgrading…`;
       if (P.state === 'ready') return `<b>F</b> — Take ${P.w!.def.name}`;
       const w = curW(); if (!w || w.inMachine) return '';
-      if (w.lvl >= 3) return `Pack-a-Punch — ${w.def.name} is at max level`;
-      return `<b>F</b> — Pack-a-Punch level ${['I', 'II', 'III'][w.lvl]} <b>[${PAP_COST[w.lvl]}]</b><small>${w.lvl === 2 ? 'Damage ×4.5 · Lightning rounds' : w.lvl === 1 ? 'Damage ×3 · fire rate +15%' : 'Damage ×2 · magazine +50%'}</small>`;
+      if (w.lvl >= 3) return `Overclock — ${w.def.name} is at max level`;
+      return `<b>F</b> — Overclock level ${['I', 'II', 'III'][w.lvl]} <b>[${PAP_COST[w.lvl]}]</b><small>${w.lvl === 2 ? 'Damage ×4.5 · Lightning rounds' : w.lvl === 1 ? 'Damage ×3 · fire rate +15%' : 'Damage ×2 · magazine +50%'}</small>`;
     }
     return G.box.state === 'ready' ? `<b>F</b> — Take ${G.box.def!.name}` : `<b>F</b> — Mystery box <b>[${world.box.cost}]</b><small>Random weapon</small>`;
   }

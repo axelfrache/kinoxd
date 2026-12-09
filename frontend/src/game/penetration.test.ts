@@ -50,7 +50,7 @@ describe('pierce', () => {
 });
 
 describe('weapon penetration values', () => {
-  it('matches the tuning from the issue and survives Pack-a-Punch', () => {
+  it('matches the tuning from the issue and survives Overclock', () => {
     const pen = (id: string) => WEAPONS[id].penetration;
     expect([pen('pistol'), pen('smg'), pen('ar'), pen('lmg'), pen('magnum'), pen('shotgun'), pen('breacher')]).toEqual([1, 1, 2, 3, 3, 0, 1]);
     expect(papDef(WEAPONS.ar, 3).penetration).toBe(2);
