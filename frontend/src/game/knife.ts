@@ -5,9 +5,10 @@ import { outlined } from './world';
 
 /**
  * Knife timing (seconds from the press): the arm comes up, slashes, the hit lands at the end of the slash,
- * then the arm drops back. The recovery can be cancelled by firing, reloading, throwing or slashing again.
+ * then the arm drops back. The recovery can be cancelled by firing, reloading or throwing; a new slash waits for
+ * `cooldown` seconds after the previous press.
  */
-export const KNIFE = { wind: 0.04, hit: 0.11, dur: 0.28, range: 2.1, lunge: 0.6 } as const;
+export const KNIFE = { wind: 0.04, hit: 0.11, dur: 0.28, range: 2.1, lunge: 0.6, cooldown: 0.5 } as const;
 /** The weapon dips out of the way: fast at the start, back up during the recovery. */
 export function knifeDip(e: number) {
   if (e < 0.05) return easeOut(e / 0.05);

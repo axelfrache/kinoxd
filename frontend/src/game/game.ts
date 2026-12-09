@@ -91,7 +91,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   const G = {
     state: 'menu' as 'menu' | 'play' | 'over', paused: false, locked: false, noLock: false, round: 0, inRound: false, breakT: 0,
     points: 500, kills: 0, heads: 0, toSpawn: 0, spawnT: 0, inv: [] as InvWeapon[], cur: 0, vm: null as THREE.Group | null,
-    fireT: 0, reloadT: 0, reloading: false, mouseDown: false, clicked: false, swapT: 0, knifeT: 0, knifeHit: false, knifeSide: 1, knifeTarget: null as Zombie | null,
+    fireT: 0, reloadT: 0, reloading: false, mouseDown: false, clicked: false, swapT: 0, knifeT: 0, knifeHit: false, knifeSide: 1, knifeTarget: null as Zombie | null, knifeReady: 0,
     recoil: 0, bloom: 0, flashT: 0, perks: new Set<string>(), powers: { x2: 0, insta: 0 } as Record<'x2' | 'insta', number>,
     drops: [] as { id: DropId; m: THREE.Mesh; life: number; key: number }[], dropsRound: 0,
     repairT: 0, repairPts: 0, time: 0, interact: null as Interact | null, dogRound: false, lastKill: new THREE.Vector3(),
@@ -456,7 +456,8 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   const knifeBusy = () => G.knifeT > 0 && !G.knifeHit;
   function cancelKnife() { if (G.knifeT > 0 && G.knifeHit) G.knifeT = 0; }
   function knife() {
-    if (knifeBusy() || G.swapT > 0 || life.st !== 0) return;
+    if (knifeBusy() || G.time < G.knifeReady || G.swapT > 0 || life.st !== 0) return;
+    G.knifeReady = G.time + KNIFE.cooldown;
     G.reloading = false; G.knifeT = KNIFE.dur; G.knifeHit = false; G.knifeTarget = null;
     G.knifeSide ^= 1; knifeView.side = G.knifeSide;
     sfx.knife(); send('all', { k: 'knife' });
