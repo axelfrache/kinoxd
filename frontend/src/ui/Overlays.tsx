@@ -23,7 +23,7 @@ function ModeCard({ mode, onPlay }: { mode: GameMode; onPlay: () => void }) {
   const m = MODES[mode];
   const facts = mode === 'hell'
     ? [`Start at round ${m.startRound}`, `Up to ${m.maxAlive} zombies`, 'No perks']
-    : ['Start at round 1', 'Perks & Pack-a-Punch', 'Classic difficulty curve'];
+    : ['Start at round 1', 'Perks & Overclock', 'Classic difficulty curve'];
   return (
     <button className={'modeCard ' + mode} onClick={onPlay}>
       <span className="modeName">{m.label}</span>
@@ -163,7 +163,7 @@ export function PauseMenu({ hud, game }: P) {
           <b>Left / Right click</b><span>Shoot / Aim</span>
           <b>R · V · G</b><span>Reload · Knife · Grenade</span>
           <b>C</b><span>Crouch · slide while sprinting</span>
-          <b>F</b><span>Buy · traps · Pack-a-Punch</span>
+          <b>F</b><span>Buy · traps · Overclock</span>
           <b>Esc</b><span>Pause</span>
         </div>
         <p>{stats}</p>

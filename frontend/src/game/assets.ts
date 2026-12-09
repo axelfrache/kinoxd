@@ -31,7 +31,9 @@ const MODELS = {
   streetTurn: 'Environment/glTF/Street_Turn.gltf', streetCrack2: 'Environment/glTF/Street_Straight_Crack2.gltf',
   trafficLight: 'Environment/glTF/TrafficLight_1.gltf', cone2: 'Environment/glTF/TrafficCone_2.gltf',
   wheel: 'Environment/glTF/Wheel.gltf', crate: 'Environment/glTF/Chest.gltf',
-  // Pack-a-Punch machine, assembled from Quaternius' Sci-Fi Essentials Kit (CC0)
+  // Overclock machine, assembled from Quaternius' Sci-Fi Essentials Kit (CC0)
+  // wonder weapons: Sci-Fi Essentials Kit guns (barrel toward -X)
+  wRay: 'SciFi/Gun_Pistol.gltf', wThunder: 'SciFi/Gun_Rifle.gltf', wTesla: 'SciFi/Gun_Sniper.gltf',
   papCrate: 'SciFi/Prop_Crate.gltf', papChest: 'SciFi/Prop_Chest.gltf', papBarrel: 'SciFi/Prop_Barrel2_Closed.gltf', papTube: 'SciFi/Prop_HealthPack_Tube.gltf',
   // perk machines: "Vending Machine" by J-Toastie (CC-BY, Poly Pizza)
   vending: 'Environment/glTF/VendingMachine.glb',

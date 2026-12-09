@@ -28,7 +28,7 @@ describe('collideCircle', () => {
   });
 });
 
-describe('Pack-a-Punch', () => {
+describe('Overclock', () => {
   it('scales damage, magazine and reserve per level', () => {
     const base = WEAPONS.smg;
     const l1 = papDef(base, 1), l3 = papDef(base, 3);
