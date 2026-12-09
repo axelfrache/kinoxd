@@ -215,12 +215,14 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
     const mats: THREE.Material[] = [out, out, top, top, out, out];
     mats[alongX ? 4 : 0] = sideMat(p.plus); mats[alongX ? 5 : 1] = sideMat(p.minus);
     base = floorY(p.floor);
+    // upstairs, a hair above the ceiling below, so their undersides do not flicker into it where they stand over a room
+    const y0 = p.floor ? base + 0.01 : base;
     let cur = p.a;
     for (const g of p.gaps) {
-      if (g.a > cur) { const r = rect(cur, g.a); wallBox(...r, base, base + H, mats); col(...r); }
+      if (g.a > cur) { const r = rect(cur, g.a); wallBox(...r, y0, base + H, mats); col(...r); }
       gap(g); cur = g.b;
     }
-    if (p.b > cur) { const r = rect(cur, p.b); wallBox(...r, base, base + H, mats); col(...r); }
+    if (p.b > cur) { const r = rect(cur, p.b); wallBox(...r, y0, base + H, mats); col(...r); }
 
     function gap(g: WallGap) {
       const r = rect(g.a, g.b), mid = (g.a + g.b) / 2, w = g.b - g.a;
@@ -308,9 +310,17 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
       ...flights.filter(g => g.floor === from && overlapRect(r.rect, g.rect)).map(g => g.rect),
       ...voids.filter(v => v.floor === from + 1 && overlapRect(r.rect, v.rect)).map(v => v.rect),
     ];
-    const floorMat = new THREE.MeshLambertMaterial({ map: repeatTex(L.floor, 1 / 1.6, 1 / 1.6), color: L.floorTint ?? 0xffffff, side: f ? THREE.DoubleSide : THREE.FrontSide });
-    const fl = slab(r.rect, holesIn(f - 1), y, floorMat, false);
-    if (f) W.solids.push(fl); // upstairs floors stop bullets
+    const floorMat = new THREE.MeshLambertMaterial({ map: repeatTex(L.floor, 1 / 1.6, 1 / 1.6), color: L.floorTint ?? 0xffffff });
+    // upstairs, a hair above the tops of the walls below (same height: the two would flicker into each other)
+    const fl = slab(r.rect, holesIn(f - 1), f ? y + 0.01 : y, floorMat, false);
+    if (f) {
+      // bullets from below stop at an invisible two-sided copy (the floor itself only shows its top)
+      const stop = new THREE.Mesh(fl.geometry, new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }));
+      stop.position.y = y; scene.add(stop); W.solids.push(stop);
+      // the underside shows only where no room below has its own ceiling (an overhang): never both at the same height
+      const below = map.rooms.filter(b => floorOf(b) === f - 1).map(b => [b.rect[0] - T / 2, b.rect[1] - T / 2, b.rect[2] + T / 2, b.rect[3] + T / 2] as R4);
+      slab(r.rect, [...holesIn(f - 1), ...below], y, new THREE.MeshLambertMaterial({ map: repeatTex('ceil', 1 / 1.6, 1 / 1.6), color: L.ceil }), true);
+    }
     slab([x1 - T / 2, z1 - T / 2, x2 + T / 2, z2 + T / 2], holesIn(f), y + H, new THREE.MeshLambertMaterial({ map: repeatTex('ceil', 1 / 1.6, 1 / 1.6), color: L.ceil }), true);
     for (const [x, z] of roomLights(r)) {
       // no lamp over a stairwell or a void (there is no ceiling there)
