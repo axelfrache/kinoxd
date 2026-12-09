@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { collideCircle, type World, type GameWindow } from './world';
+import { collideCircle, type Door, type GameWindow, type Room, type World } from './world';
 import { A, instance, type ModelKey } from './assets';
 import type { Sfx } from './audio';
 import type { ZSnap } from '../net/protocol';
@@ -43,6 +43,8 @@ export interface Zombie {
   hp: number; speed: number; dmg: number; state: 'inside' | 'outside' | 'breaking' | 'climb'; cur: AnimKey | null; curAct: THREE.AnimationAction | null;
   maxHp: number; baseEm: number; atk: number; flash: number; hitT: number; dead: boolean; deadT: number; plankT: number; climbT: number; groanT: number; doorPhase: boolean;
   win?: GameWindow; elite?: boolean; roarT?: number; windup?: number; enraged?: boolean;
+  /** Room it was last routed from (the door phase restarts in each new room); on stairs, whether it is going up. */
+  navRoom?: Room | null; stairUp?: boolean;
   vel?: THREE.Vector3 | null; spin?: number; how?: KillOpts; burnT?: number;
   outlines: THREE.Object3D[]; animAcc: number;
 }
@@ -175,7 +177,8 @@ export class Zombies {
     if (z.vel) {
       p.addScaledVector(z.vel, dt); z.vel.y -= 20 * dt; z.root.rotation.x += z.spin! * dt;
       collideCircle(p, R, this.world.colliders, false);
-      if (p.y <= 0) { p.y = 0; z.vel = null; z.root.rotation.x = 0; }
+      const g = this.world.groundAt(p.x, p.z, p.y);
+      if (p.y <= g) { p.y = g; z.vel = null; z.root.rotation.x = 0; }
       return true;
     }
     if (z.how && z.how.shock && z.deadT < 1.2) z.obj.rotation.z = Math.sin(z.deadT * 60) * 0.06;
@@ -202,6 +205,24 @@ export class Zombies {
    */
   update(dt: number, targets: Target[], onHit: (z: Zombie, t: Target) => void) {
     const W = this.world, me = targets[0].pos;
+    // routes through open doors and stairs, worked out once per target room: room → door to take next
+    const hops = new Map<string, Map<string, Door>>();
+    const nextDoor = (from: string, to: string) => {
+      let m = hops.get(to);
+      if (!m) {
+        m = new Map(); hops.set(to, m);
+        const seen = new Set([to]), q = [to];
+        while (q.length) {
+          const r = q.shift()!;
+          for (const d of W.doors) {
+            if (!d.open) continue;
+            const o = d.a === r ? d.b : d.b === r ? d.a : null;
+            if (o && !seen.has(o)) { seen.add(o); m.set(o, d); q.push(o); }
+          }
+        }
+      }
+      return m.get(from) ?? null;
+    };
     for (let i = this.list.length - 1; i >= 0; i--) {
       const z = this.list[i], p = z.root.position;
       this.tickLod(z, Math.hypot(p.x - me.x, p.z - me.z), dt);
@@ -210,15 +231,17 @@ export class Zombies {
       let tgt = targets[0], bd = Infinity;
       for (const t of targets) {
         if (!t.alive) continue;
-        const d = (t.pos.x - p.x) ** 2 + (t.pos.z - p.z) ** 2;
+        const d = (t.pos.x - p.x) ** 2 + (t.pos.z - p.z) ** 2 + ((t.pos.y - p.y) * 2) ** 2;
         if (d < bd) { bd = d; tgt = t; }
       }
-      const pp = tgt.pos, pr = W.roomAt(pp.x, pp.z), tAlive = tgt.alive;
+      const pp = tgt.pos, pr = W.roomAt(pp.x, pp.z, pp.y), tAlive = tgt.alive;
       z.groanT -= dt;
       if (z.groanT <= 0) { z.groanT = 3 + Math.random() * 7; if (p.distanceTo(me) < 14) this.sfx.groan(); }
       if (z.hitT > 0) z.hitT -= dt;
 
       let tx: number | null = null, tz: number | null = null, moving = true;
+      /** Taking (or about to take) stairs; otherwise the flights are in the way like furniture. */
+      let useStairs = false;
       if (z.state === 'outside') {
         const win = z.win!;
         tx = win.out.x; tz = win.out.z;
@@ -240,17 +263,32 @@ export class Zombies {
         p.lerpVectors(win.out, win.in, k); p.y = Math.sin(k * Math.PI) * 1.05;
         if (k >= 1) { p.y = 0; z.state = 'inside'; }
       } else {
-        const zr = W.roomAt(p.x, p.z);
+        const zr = W.roomAt(p.x, p.z, p.y), zst = W.stairsAt(p.x, p.z, p.y), pst = W.stairsAt(pp.x, pp.z, pp.y);
         tx = pp.x; tz = pp.z;
-        if (zr && pr && zr !== pr) {
-          const d = W.doors.find(d => d.open && ((d.a === zr.id && d.b === pr.id) || (d.a === pr.id && d.b === zr.id)));
-          if (d) {
-            const near = d.side[zr.id]!, far = d.side[pr.id]!;
-            if (!z.doorPhase && Math.hypot(p.x - near.x, p.z - near.z) < 0.8) z.doorPhase = true;
-            const tg = z.doorPhase ? far : near; tx = tg.x; tz = tg.z;
-          }
-        } else z.doorPhase = false;
-        const dp = Math.hypot(pp.x - p.x, pp.z - p.z);
+        useStairs = !!zst || !!pst;
+        if (zst && zst !== pst) {
+          // on a flight: keep going toward the target's floor
+          const up = pp.y > p.y + 0.6 ? true : pp.y < p.y - 0.6 ? false : z.stairUp ?? pp.y >= p.y;
+          z.stairUp = up; z.doorPhase = false;
+          const e = up ? zst.head : zst.foot; tx = e.x; tz = e.z;
+        } else if (!zst) {
+          z.stairUp = undefined;
+          if (zr !== z.navRoom) { z.navRoom = zr; z.doorPhase = false; }
+          if (pst && zr && (zr.id === pst.lower || zr.id === pst.upper) && Math.abs(pp.y - p.y) > 0.8) {
+            // the target is on stairs that start or end in this room: go to their end on this floor
+            const e = zr.id === pst.upper ? pst.head : pst.foot;
+            if (Math.hypot(p.x - e.x, p.z - e.z) > 0.6) { tx = e.x; tz = e.z; }
+          } else if (zr && pr && zr !== pr) {
+            const d = nextDoor(zr.id, pr.id);
+            if (d?.stairs) useStairs = true;
+            if (d) {
+              const near = d.side[zr.id]!, far = d.side[d.a === zr.id ? d.b : d.a]!;
+              if (!z.doorPhase && Math.hypot(p.x - near.x, p.z - near.z) < 0.8) z.doorPhase = true;
+              const tg = z.doorPhase ? far : near; tx = tg.x; tz = tg.z;
+            }
+          } else z.doorPhase = false;
+        }
+        const dp = Math.hypot(pp.x - p.x, pp.z - p.z), level = Math.abs(pp.y - p.y) < 1.3; // no attacking through a floor
         const reach = z.elite ? 2.3 : z.ty.dog ? 1.4 : 1.25;
         if (z.elite) {
           z.roarT! -= dt;
@@ -260,7 +298,7 @@ export class Zombies {
             this.onRoar && this.onRoar(z);
           }
         }
-        if (z.elite && (z.windup! > 0 || (dp < reach && tAlive))) {
+        if (z.elite && (z.windup! > 0 || (dp < reach && tAlive && level))) {
           moving = false; this.face(z, pp.x - p.x, pp.z - p.z, dt);
           if (z.windup! > 0) {
             z.windup! -= dt;
@@ -269,7 +307,7 @@ export class Zombies {
             this.play(z, 'idle', 0.2); z.atk -= dt;
             if (z.atk <= 0) { z.windup = 0.6; this.play(z, 'attack', 0.1); if (z.curAct) z.curAct.timeScale = 0.8; }
           }
-        } else if (dp < reach && tAlive) {
+        } else if (dp < reach && tAlive && level) {
           moving = false; this.face(z, pp.x - p.x, pp.z - p.z, dt);
           if (z.hitT <= 0) this.play(z, 'attack', 0.12);
           z.atk -= dt;
@@ -294,6 +332,8 @@ export class Zombies {
           if (d2 < 0.5 && d2 > 1e-6) { const d = Math.sqrt(d2), push = (0.707 - d) * 0.5; p.x += ox / d * push; p.z += oz / d * push; }
         }
         collideCircle(p, z.elite ? 0.6 : R, W.colliders, false);
+        if (!useStairs && W.stairBlocks.length) collideCircle(p, z.elite ? 0.6 : R, W.stairBlocks, false);
+        if (z.state === 'inside') p.y = W.groundAt(p.x, p.z, p.y);
       }
       this.followHead(z);
     }

@@ -2,10 +2,17 @@
 //
 // The world is axis-aligned (the game's colliders are axis-aligned boxes): rooms are rectangles, walls run along
 // their edges, windows and doors are cut into those walls, objects stand in the rooms or hang on the walls.
-// Coordinates are metres on the ground plane: [x, z], with -Z = north.
+// Coordinates are metres on the ground plane: [x, z], with -Z = north. Rooms, openings and objects sit on a floor
+// (0 = ground floor, the default); stairs climb from their floor to the one above.
 
 export const MAP_FORMAT = 'kinoxd-map';
-export const MAP_VERSION = 1;
+/** Version 2 added floors and stairs; version 1 files are read as ground-floor-only maps. */
+export const MAP_VERSION = 2;
+/** Floors a map can have (ground floor included). */
+export const FLOORS = 3;
+export const FLOOR_LABELS = ['Ground floor', '1st floor', '2nd floor'];
+/** A straight flight of stairs: length along its facing, width across, in metres. */
+export const STAIRS = { length: 5.2, width: 2 };
 
 export type Vec2 = [number, number];
 /** Direction something faces: N = -Z, E = +X, S = +Z, W = -X. */
@@ -31,16 +38,18 @@ export interface MapRoom {
   start?: boolean;
   /** Ceiling lights; spread automatically over the room when absent. */
   lights?: Vec2[];
+  /** Floor the room is on (0 = ground floor when absent). */
+  floor?: number;
 }
 
 /** Cut into a wall: `at` is the centre of the opening on the wall's centre line. */
-export interface MapOpening { type: 'window' | 'door'; at: Vec2; width: number; cost?: number }
+export interface MapOpening { type: 'window' | 'door'; at: Vec2; width: number; cost?: number; floor?: number }
 
 /** Something hung on a wall: `at` is on the wall's centre line, `facing` points into the room it is seen from. */
 export interface WallMount { at: Vec2; facing: Facing }
 
 export type TrapKind = 'electric' | 'fire' | 'shutters';
-export type MapObject =
+export type MapObject = (
   | { kind: 'spawn'; at: Vec2 }
   | { kind: 'perk'; perk: string; at: Vec2 }
   | { kind: 'wallbuy'; weapon: string; at: Vec2; facing: Facing }
@@ -52,7 +61,13 @@ export type MapObject =
   /** Fire grate, 2 × 3.6 m (rot 1 = turned a quarter). */
   | { kind: 'trap'; trap: 'fire'; at: Vec2; rot?: 0 | 1; switch: WallMount }
   /** Armored shutters on every window of the room the switch is in. */
-  | { kind: 'trap'; trap: 'shutters'; switch: WallMount };
+  | { kind: 'trap'; trap: 'shutters'; switch: WallMount }
+  /** A flight of stairs centred on `at`, climbing toward `facing` to the floor above; a price closes it until bought. */
+  | { kind: 'stairs'; at: Vec2; facing: Facing; cost?: number }
+) & {
+  /** Floor the object is on (0 = ground floor when absent); for stairs, the floor they start from. */
+  floor?: number;
+};
 export type ObjectKind = MapObject['kind'];
 
 export interface MapData {
@@ -80,7 +95,10 @@ export const TRAP_KINDS: TrapKind[] = ['electric', 'fire', 'shutters'];
 export const TRAP_LABELS: Record<TrapKind, string> = { electric: 'Electric doorway', fire: 'Fire grate', shutters: 'Armored shutters' };
 
 /** Limits that keep a map (and a co-op room carrying it) small. */
-export const LIMITS = { rooms: 24, openings: 96, objects: 600, coord: 120, roomMin: 3, roomMax: 80, bytes: 48 * 1024, nameLen: 40 };
+export const LIMITS = { rooms: 32, openings: 96, objects: 600, coord: 120, roomMin: 3, roomMax: 80, bytes: 48 * 1024, nameLen: 40 };
+
+/** Floor of a room, opening or object. */
+export const floorOf = (x: { floor?: number }) => x.floor ?? 0;
 
 export const blankMap = (): MapData => ({
   format: MAP_FORMAT, version: MAP_VERSION, id: 'my-map', name: 'My map', author: '', exterior: 'none',

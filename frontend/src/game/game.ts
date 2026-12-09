@@ -7,8 +7,8 @@ import { loadAll, A } from './assets';
 import { PERKS } from './perks';
 import { isTouchDevice, loadTouchSettings, saveTouchSettings, TOUCH_LOOK, type TouchSettings } from './touch';
 import { canFullscreen, enterFullscreen, exitFullscreen, isFullscreen, onFullscreenChange } from './fullscreen';
-import { FACING_VEC, facingYaw, type MapData } from '../maps/format';
-import { mountPoint } from '../maps/layout';
+import { FACING_VEC, facingYaw, floorOf, type MapData } from '../maps/format';
+import { floorY, mountPoint } from '../maps/layout';
 import { builtinMap, DEFAULT_MAP_ID } from '../maps/builtin';
 import { createSky, NIGHT_HORIZON, BLOOD_HORIZON } from './sky';
 import { Zombies, type Zombie, type KillOpts, type Target } from './zombies';
@@ -102,13 +102,14 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     const root = new THREE.Group(); scene.add(root);
     const world = buildWorld(root, map);
     for (const o of map.objects) {
+      const y = floorY(floorOf(o));
       if (o.kind === 'wallbuy') {
         const [x, z] = mountPoint(o), n = FACING_VEC[o.facing];
-        world.addWallBuy(WEAPONS[o.weapon], new THREE.Vector3(x, 1.5, z), new THREE.Vector3(n[0], 0, n[1]));
-      } else if (o.kind === 'perk') world.addPerk(PERKS[o.perk], o.at[0], o.at[1]);
+        world.addWallBuy(WEAPONS[o.weapon], new THREE.Vector3(x, y + 1.5, z), new THREE.Vector3(n[0], 0, n[1]));
+      } else if (o.kind === 'perk') world.addPerk(PERKS[o.perk], o.at[0], o.at[1], y);
     }
     const oc = map.objects.find(o => o.kind === 'overclock')!; // required by the validator
-    const papM = buildPap(root, world, oc.at[0], oc.at[1], facingYaw(oc.facing));
+    const papM = buildPap(root, world, oc.at[0], oc.at[1], facingYaw(oc.facing), floorY(floorOf(oc)));
     const traps = buildTraps(root, world, map);
     const spawns = map.objects.flatMap(o => o.kind === 'spawn' ? [o.at] : []);
     return { map, root, world, papM, traps, spawns };
@@ -124,12 +125,13 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
 
   const zombies = new Zombies(scene, world, sfx);
   const player = new Player(camera);
+  player.ground = (x, z, y) => world.groundAt(x, z, y); // `world` is replaced when another map is played
   const G = {
     state: 'menu' as 'menu' | 'play' | 'over', paused: false, locked: false, noLock: false, round: 0, inRound: false, breakT: 0,
     points: 500, kills: 0, heads: 0, toSpawn: 0, spawnT: 0, inv: [] as InvWeapon[], cur: 0, vm: null as THREE.Group | null,
     fireT: 0, reloadT: 0, reloading: false, mouseDown: false, clicked: false, swapT: 0, knifeT: 0, knifeHit: false, knifeSide: 1, knifeTarget: null as Zombie | null, knifeReady: 0,
     recoil: 0, bloom: 0, flashT: 0, perks: new Set<string>(), powers: { x2: 0, insta: 0 } as Record<'x2' | 'insta', number>,
-    drops: [] as { id: DropId; m: THREE.Mesh; life: number; key: number }[], dropsRound: 0,
+    drops: [] as { id: DropId; m: THREE.Mesh; life: number; key: number; y: number }[], dropsRound: 0,
     repairT: 0, repairPts: 0, time: 0, interact: null as Interact | null, dogRound: false, lastKill: new THREE.Vector3(),
     box: { state: 'idle' as 'idle' | 'rolling' | 'ready', t: 0, def: null as WeaponDef | null, model: null as THREE.Group | null, swapT: 0 },
     nades: 2, nadeList: [] as { m: THREE.Mesh; v: THREE.Vector3; fuse: number; bounced: number }[], throwT: 0, nadeOut: false,
@@ -166,10 +168,10 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     if (net && isHost) { const o = z.how ?? {}; send('all', { k: 'zdie', id: z.id, h: !!z.headshot, f: o.fling ? v3(o.fling) : undefined, o: killFx(o) }); }
     if (z.elite) {
       addPoints(500); // team reward: every player gets it
-      if (isHost) spawnDrop((['max', 'x2', 'insta', 'nuke'] as DropId[])[Math.floor(Math.random() * 4)], world.roomAt(z.root.position.x, z.root.position.z) ? z.root.position : player.pos);
+      if (isHost) spawnDrop((['max', 'x2', 'insta', 'nuke'] as DropId[])[Math.floor(Math.random() * 4)], inside(z.root.position) ? z.root.position : player.pos);
       banner('THE BUTCHER HAS FALLEN', '+500', 3); sfx.roar(true);
     }
-    if (world.roomAt(z.root.position.x, z.root.position.z)) later(() => world.addBlood(z.root.position.x + (Math.random() - 0.5) * 0.6, z.root.position.z + (Math.random() - 0.5) * 0.6), 500);
+    if (inside(z.root.position)) later(() => world.addBlood(z.root.position.x + (Math.random() - 0.5) * 0.6, z.root.position.z + (Math.random() - 0.5) * 0.6, z.root.position.y), 500);
   };
 
   zombies.onReplica = z => {
@@ -196,7 +198,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     boomLight.intensity = Math.max(0, boomLight.intensity - dt * 200);
     for (let i = fxPool.length - 1; i >= 0; i--) {
       const f = fxPool[i]; f.life -= dt; f.v.y -= 12 * dt; f.m.position.addScaledVector(f.v, dt);
-      if (f.m.position.y < 0.03) { f.m.position.y = 0.03; f.v.set(0, 0, 0); }
+      if (f.v.y < 0) { const g = world.groundAt(f.m.position.x, f.m.position.z, f.m.position.y) + 0.03; if (f.m.position.y < g) { f.m.position.y = g; f.v.set(0, 0, 0); } }
       if (f.life <= 0) { scene.remove(f.m); (f.m.material as THREE.Material).dispose(); fxPool.splice(i, 1); }
     }
   }
@@ -476,9 +478,11 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
       const n = G.nadeList[i], p = n.m.position;
       n.v.y -= 20 * dt; p.addScaledVector(n.v, dt);
       n.m.rotation.x += n.v.length() * dt * 2;
-      if (p.y < 0.08) { p.y = 0.08; if (Math.abs(n.v.y) > 1.5 && n.bounced++ < 4) sfx.bounce(); n.v.y = Math.abs(n.v.y) * 0.35; n.v.x *= 0.6; n.v.z *= 0.6; }
-      if (p.y > 3.1 && world.roomAt(p.x, p.z)) { p.y = 3.1; n.v.y = -Math.abs(n.v.y) * 0.3; }
-      const bx = p.x, bz = p.z; collideCircle(p, 0.08, world.colliders, false);
+      const gy = world.groundAt(p.x, p.z, p.y - n.v.y * dt) + 0.08;
+      if (p.y < gy) { p.y = gy; if (Math.abs(n.v.y) > 1.5 && n.bounced++ < 4) sfx.bounce(); n.v.y = Math.abs(n.v.y) * 0.35; n.v.x *= 0.6; n.v.z *= 0.6; }
+      const nr = world.roomAt(p.x, p.z, p.y - 0.5);
+      if (nr && p.y > nr.y + 3.1 && !world.stairsAt(p.x, p.z, nr.y)) { p.y = nr.y + 3.1; n.v.y = -Math.abs(n.v.y) * 0.3; }
+      const bx = p.x, bz = p.z; collideCircle(p, 0.08, world.colliders, false, -0.05, 0.1);
       const nx = p.x - bx, nz = p.z - bz, nl = Math.hypot(nx, nz);
       if (nl > 1e-5) { const ux = nx / nl, uz = nz / nl, dot = n.v.x * ux + n.v.z * uz; if (dot < 0) { n.v.x -= 1.6 * dot * ux; n.v.z -= 1.6 * dot * uz; n.v.x *= 0.6; n.v.z *= 0.6; } }
       n.fuse -= dt;
@@ -548,19 +552,20 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     nuke:  { label: 'NUKE', color: 0xff9800 },
   };
   const dropGeo = new THREE.OctahedronGeometry(0.35);
-  function maybeDrop(pos: { x: number; z: number }) {
-    if (G.dogRound || G.dropsRound >= 4 || Math.random() > 0.04 || !world.roomAt(pos.x, pos.z)) return;
+  function maybeDrop(pos: { x: number; y: number; z: number }) {
+    if (G.dogRound || G.dropsRound >= 4 || Math.random() > 0.04 || !inside(pos)) return;
     G.dropsRound++;
     const ids = Object.keys(DROPS) as DropId[];
     spawnDrop(ids[Math.floor(Math.random() * ids.length)], pos);
   }
   /** Power-ups are spawned by the host and announced to the others; `key` identifies one across browsers. */
-  function spawnDrop(id: DropId, pos: { x: number; z: number }, key = ++dropKey) {
+  function spawnDrop(id: DropId, pos: { x: number; y?: number; z: number }, key = ++dropKey) {
     const m = outlined(dropGeo, new THREE.MeshBasicMaterial({ color: DROPS[id].color }));
-    m.position.set(pos.x, 1, pos.z);
+    const y = world.groundAt(pos.x, pos.z, pos.y ?? 0);
+    m.position.set(pos.x, y + 1, pos.z);
     const l = new THREE.PointLight(DROPS[id].color, 5, 4, 1.5); m.add(l);
-    scene.add(m); G.drops.push({ id, m, life: 25, key });
-    if (net && isHost) send('all', { k: 'drop', key, id, x: r2(pos.x), z: r2(pos.z) });
+    scene.add(m); G.drops.push({ id, m, life: 25, key, y });
+    if (net && isHost) send('all', { k: 'drop', key, id, x: r2(pos.x), z: r2(pos.z), y: r2(y) });
   }
   function applyDrop(id: DropId) {
     sfx.powerup(); banner(DROPS[id].label, '', 2.5);
@@ -573,9 +578,9 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   function updateDrops(dt: number) {
     for (let i = G.drops.length - 1; i >= 0; i--) {
       const d = G.drops[i]; d.life -= dt;
-      d.m.rotation.y += dt * 2; d.m.position.y = 1 + Math.sin(G.time * 3) * 0.15;
+      d.m.rotation.y += dt * 2; d.m.position.y = d.y + 1 + Math.sin(G.time * 3) * 0.15;
       d.m.visible = d.life > 6 || Math.sin(d.life * 14) > 0;
-      const close = life.st === 0 && Math.hypot(d.m.position.x - player.pos.x, d.m.position.z - player.pos.z) < 1.3;
+      const close = life.st === 0 && Math.hypot(d.m.position.x - player.pos.x, d.m.position.z - player.pos.z) < 1.3 && Math.abs(d.y - player.pos.y) < 1.5;
       if (close || d.life <= 0) {
         scene.remove(d.m); G.drops.splice(i, 1);
         // whoever touches it first picks it up for the whole team
@@ -627,12 +632,12 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     return z;
   }
   zombies.onSlam = z => {
-    const p = z.root.position, d = d2(p, player.pos);
+    const p = z.root.position, d = Math.abs(p.y - player.pos.y) < 2 ? d2(p, player.pos) : 99;
     sfx.slam(); sfx.explode(false);
-    const dust = p.clone(); dust.y = 0.3;
+    const dust = p.clone(); dust.y = p.y + 0.3;
     const rm = new THREE.MeshBasicMaterial({ color: 0xc8b49a, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false });
     const m = new THREE.Mesh(ringGeo, rm);
-    m.rotation.x = -Math.PI / 2; m.position.copy(dust).setY(0.06);
+    m.rotation.x = -Math.PI / 2; m.position.copy(dust).setY(p.y + 0.06);
     tfx(m, 0.5, k => { m.scale.setScalar(0.5 + (1 - k) * 3.4); rm.opacity = 0.8 * k; });
     burst(dust, 0x8a7a66, 18, 6);
     player.shake = Math.max(player.shake, Math.max(0, 1.4 - d / 8));
@@ -642,7 +647,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     }
     for (const pe of peers.values()) {
       const dp = d2(p, pe.pos);
-      if (pe.st !== 0 || dp >= 3.3) continue;
+      if (pe.st !== 0 || dp >= 3.3 || Math.abs(pe.pos.y - p.y) >= 2) continue;
       const k = (3.3 - dp) * 0.9;
       send(pe.id, { k: 'hurt', dmg: 70 * (1 - dp / 5), kb: [r2((pe.pos.x - p.x) / (dp || 1) * k), r2((pe.pos.z - p.z) / (dp || 1) * k)] });
     }
@@ -652,9 +657,9 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     const rooms = world.rooms.filter(r => r.open);
     for (let i = 0; i < 30; i++) {
       const r = rooms[Math.floor(Math.random() * rooms.length)];
-      const p = new THREE.Vector3(r.minX + 1.2 + Math.random() * (r.maxX - r.minX - 2.4), 0, r.minZ + 1.2 + Math.random() * (r.maxZ - r.minZ - 2.4));
-      if (d2(p, player.pos) < 7) continue;
-      if (world.colliders.some(c => c.active && p.x > c.minX - 0.5 && p.x < c.maxX + 0.5 && p.z > c.minZ - 0.5 && p.z < c.maxZ + 0.5)) continue;
+      const p = new THREE.Vector3(r.minX + 1.2 + Math.random() * (r.maxX - r.minX - 2.4), r.y, r.minZ + 1.2 + Math.random() * (r.maxZ - r.minZ - 2.4));
+      if (d2(p, player.pos) < 7 || world.groundAt(p.x, p.z, p.y) !== r.y) continue; // not by the player, not in a stairwell
+      if (world.colliders.some(c => c.active && (c.y0 === undefined || (c.y0 < r.y + 1.7 && c.y1! > r.y + 0.3)) && p.x > c.minX - 0.5 && p.x < c.maxX + 0.5 && p.z > c.minZ - 0.5 && p.z < c.maxZ + 0.5)) continue;
       return p;
     }
     return null;
@@ -683,7 +688,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
         }
       } else if (zombies.aliveCount() === 0 && !G.elitePending) {
         G.inRound = false; G.breakT = 8; roundEndUi();
-        if (G.dogRound) spawnDrop('max', world.roomAt(G.lastKill.x, G.lastKill.z) ? G.lastKill : player.pos);
+        if (G.dogRound) spawnDrop('max', inside(G.lastKill) ? G.lastKill : player.pos);
       }
     } else { G.breakT -= dt; if (G.breakT <= 0) startRound(); }
   }
@@ -692,18 +697,22 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
 
   // ---------- Interaction ----------
   const d2 = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
+  /** Inside the rooms (at the height of `p`). */
+  const inside = (p: { x: number; y: number; z: number }) => !!world.roomAt(p.x, p.z, p.y);
   function findInteract(): Interact | null {
     const p = player.pos; let best: Interact | null = null, bd = 1e9;
+    /** Ground distance to something standing at height `y`, or far away when it is on another floor. */
+    const at = (q: { x: number; z: number }, y: number) => Math.abs(p.y - y) < 1.6 ? d2(p, q) : 1e9;
     const consider = (it: Interact, d: number, r: number) => { if (d < r && d < bd) { best = it; bd = d; } };
-    for (const wb of world.wallBuys) consider({ kind: 'wall', o: wb }, d2(p, wb.pos), 1.9);
-    for (const dr of world.doors) if (!dr.open) consider({ kind: 'door', o: dr }, d2(p, dr.center), 2.6);
-    for (const pk of world.perks) consider({ kind: 'perk', o: pk }, d2(p, pk.pos), 1.9);
-    if (G.box.state !== 'rolling') consider({ kind: 'box', o: world.box }, d2(p, world.box.pos), 2.0);
-    consider({ kind: 'pap', o: papM }, d2(p, papM.pos), 2.0);
-    for (const t of traps.list) consider({ kind: 'trap', o: t }, d2(p, t.pos), 1.6);
-    for (const pe of peers.values()) if (pe.st === 1) consider({ kind: 'revive', o: pe }, d2(p, pe.pos), 1.8);
+    for (const wb of world.wallBuys) consider({ kind: 'wall', o: wb }, at(wb.pos, wb.pos.y - 1.5), 1.9);
+    for (const dr of world.doors) if (!dr.open) consider({ kind: 'door', o: dr }, at(dr.center, dr.center.y), 2.6);
+    for (const pk of world.perks) consider({ kind: 'perk', o: pk }, at(pk.pos, pk.pos.y), 1.9);
+    if (G.box.state !== 'rolling') consider({ kind: 'box', o: world.box }, at(world.box.pos, world.box.pos.y), 2.0);
+    consider({ kind: 'pap', o: papM }, at(papM.pos, papM.pos.y), 2.0);
+    for (const t of traps.list) consider({ kind: 'trap', o: t }, at(t.pos, 0), 1.6);
+    for (const pe of peers.values()) if (pe.st === 1) consider({ kind: 'revive', o: pe }, at(pe.pos, pe.pos.y), 1.8);
     for (const w of world.windows) {
-      if (w.count >= 6 || !world.room(w.room).open) continue;
+      if (w.count >= 6 || !world.room(w.room).open || p.y > 1.6) continue;
       const side = (p.x - w.center.x) * w.n.x + (p.z - w.center.z) * w.n.z;
       if (side > 0) consider({ kind: 'window', o: w }, d2(p, w.center), 2.3);
     }
@@ -777,7 +786,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   function showBoxModel(def: WeaponDef) {
     clearBoxModel();
     const m = gunModel(def); m.scale.setScalar(1.3); m.rotation.y = Math.PI / 2;
-    const g = new THREE.Group(); g.add(m); g.position.set(world.box.pos.x, 0.75, world.box.pos.z + 0.05);
+    const g = new THREE.Group(); g.add(m); g.position.set(world.box.pos.x, world.box.pos.y + 0.75, world.box.pos.z + 0.05);
     scene.add(g); G.box.model = g; G.box.def = def;
     return g;
   }
@@ -788,7 +797,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
       B.t -= dt; B.swapT -= dt;
       const k = 1 - B.t / 4.2;
       if (B.swapT <= 0) { B.swapT = 0.06 + k * k * 0.35; showBoxModel(WEAPONS[BOX_POOL[Math.floor(Math.random() * BOX_POOL.length)]]); }
-      B.model!.position.y = 0.75 + k * 0.7; B.model!.rotation.y = Math.sin(G.time * 2) * 0.2;
+      B.model!.position.y = base.pos.y + 0.75 + k * 0.7; B.model!.rotation.y = Math.sin(G.time * 2) * 0.2;
       if (B.t <= 0) {
         const pool = BOX_POOL.filter(id => !G.inv.some(w => w.base.id === id)), list = pool.length ? pool : BOX_POOL;
         let tot = 0; for (const id of list) tot += BOX_WEIGHT[id] ?? 1;

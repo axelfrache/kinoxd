@@ -56,7 +56,7 @@ export type GameMsg =
   | { k: 'door'; i: number }
   | { k: 'trap'; i: number }
   | { k: 'rep'; i: number }
-  | { k: 'drop'; key: number; id: DropId; x: number; z: number }
+  | { k: 'drop'; key: number; id: DropId; x: number; z: number; y?: number }
   | { k: 'pick'; key: number }
   // a teammate finished reviving the receiver
   | { k: 'revive' }

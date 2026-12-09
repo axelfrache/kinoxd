@@ -17,6 +17,8 @@ export class Player {
   sens = 1; fast = false;
   /** Touch joystick: x right, y forward, length 0-1 (0 when unused; the keys apply then). */
   stick = { x: 0, y: 0 };
+  /** Height of what is underfoot at (x, z) coming from height `y` (the game hands in the map's floors and stairs). */
+  ground: (x: number, z: number, y: number) => number = () => 0;
 
   constructor(camera: THREE.PerspectiveCamera) { this.cam = camera; }
 
@@ -61,8 +63,14 @@ export class Player {
       if (d < 0.7 && d > 1e-4) { this.pos.x += dx / d * (0.7 - d); this.pos.z += dz / d * (0.7 - d); }
     }
     collideCircle(this.pos, this.r, cols, false);
-    this.vy -= 20 * dt; this.pos.y += this.vy * dt;
-    if (this.pos.y <= 0) { this.pos.y = 0; this.vy = 0; this.onGround = true; }
+    const g = this.ground(this.pos.x, this.pos.z, this.pos.y);
+    // walking down stairs or off a step: stay on the ground rather than falling a little every frame
+    if (this.onGround && this.vy <= 0 && this.pos.y - g < 0.6) { this.pos.y = g; this.vy = 0; }
+    else {
+      this.vy -= 20 * dt; this.pos.y += this.vy * dt;
+      this.onGround = this.pos.y <= g;
+      if (this.onGround) { this.pos.y = g; this.vy = 0; }
+    }
 
     this.hurtT += dt; this.invuln -= dt;
     if (this.hurtT > 3 && this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.6 * dt);

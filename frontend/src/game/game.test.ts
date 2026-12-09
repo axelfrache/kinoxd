@@ -8,6 +8,16 @@ const wall = (minX: number, minZ: number, maxX: number, maxZ: number, active = t
   ({ minX, minZ, maxX, maxZ, active, type });
 
 describe('collideCircle', () => {
+  it('only counts walls on the same floor', () => {
+    const upstairs: Collider = { ...wall(0.4, -1, 1, 1), y0: 3.2, y1: 6.4 };
+    const below = { x: 0.2, z: 0, y: 0 };
+    collideCircle(below, 0.35, [upstairs], false);
+    expect(below.x).toBe(0.2);
+    const above = { x: 0.2, z: 0, y: 3.2 };
+    collideCircle(above, 0.35, [upstairs], false);
+    expect(above.x).toBeCloseTo(0.05);
+  });
+
   it('pushes a circle out of a wall', () => {
     const p = { x: 0.2, z: 0 };
     collideCircle(p, 0.35, [wall(0.4, -1, 1, 1)], false);

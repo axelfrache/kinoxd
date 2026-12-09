@@ -5,7 +5,7 @@ import type { Zombies, Zombie, KillOpts } from './zombies';
 import type { Player } from './player';
 import type { Sfx } from './audio';
 import { FACING_VEC, type MapData, type Vec2, type WallMount } from '../maps/format';
-import { mountPoint, mountRoom } from '../maps/layout';
+import { FLOOR_H, mountPoint, mountRoom, WALL_H } from '../maps/layout';
 
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
 const boltMats: Record<number, THREE.MeshBasicMaterial> = {};
@@ -38,7 +38,9 @@ function addCol(world: World, obj: THREE.Object3D) {
   // parents first: called while building, before any render has computed the group's world matrix
   obj.updateWorldMatrix(true, true);
   const b = new THREE.Box3().setFromObject(obj);
-  world.colliders.push({ minX: b.min.x, maxX: b.max.x, minZ: b.min.z, maxZ: b.max.z, type: 'wall', active: true });
+  // as tall as a floor, from the floor it stands on
+  const y0 = Math.max(0, Math.floor((b.min.y + 0.3) / FLOOR_H)) * FLOOR_H;
+  world.colliders.push({ minX: b.min.x, maxX: b.max.x, minZ: b.min.z, maxZ: b.max.z, y0, y1: y0 + WALL_H, type: 'wall', active: true });
 }
 
 function switchAt(scene: THREE.Object3D, pos: THREE.Vector3, normal: THREE.Vector3) {
@@ -54,7 +56,8 @@ function switchAt(scene: THREE.Object3D, pos: THREE.Vector3, normal: THREE.Vecto
   scene.add(g); return { g, pivot, lampMat };
 }
 interface Zone { minX: number; maxX: number; minZ: number; maxZ: number }
-const inZone = (p: { x: number; z: number }, z: Zone) => p.x > z.minX && p.x < z.maxX && p.z > z.minZ && p.z < z.maxZ;
+/** In the zone of a trap (traps are on the ground floor: not someone upstairs, over it). */
+const inZone = (p: { x: number; y: number; z: number }, z: Zone) => p.y < 1.5 && p.x > z.minX && p.x < z.maxX && p.z > z.minZ && p.z < z.maxZ;
 
 export interface TrapCtx {
   zombies: Zombies; player: Player; sfx: Sfx;
@@ -237,8 +240,8 @@ export type Traps = ReturnType<typeof buildTraps>;
  * animated chest on top as the chamber (it opens to take the weapon), two barrels topped with glowing tubes.
  * Local +Z is the front. `slotLocal` = where the weapon floats above the open chest, `insideLocal` = in the chest.
  */
-export function buildPap(scene: THREE.Object3D, world: World, x: number, z: number, ry: number) {
-  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry;
+export function buildPap(scene: THREE.Object3D, world: World, x: number, z: number, ry: number, y = 0) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry;
   const fit = (key: ModelKey, scale: number) => {
     const o = instance(key); o.scale.multiplyScalar(scale); g.add(o);
     const b = new THREE.Box3().setFromObject(o); return { o, b };
@@ -278,7 +281,7 @@ export function buildPap(scene: THREE.Object3D, world: World, x: number, z: numb
   scene.add(g); world.solids.push(hull);
   addCol(world, hull);
   return {
-    g, pos: new THREE.Vector3(x, 0, z), light, glowMat, setOpen, update: (dt: number) => mixer.update(dt),
+    g, pos: new THREE.Vector3(x, y, z), light, glowMat, setOpen, update: (dt: number) => mixer.update(dt),
     slotLocal: new THREE.Vector3(0, top + 0.68, 0.12), insideLocal: new THREE.Vector3(0, top + 0.08, 0.05),
   };
 }

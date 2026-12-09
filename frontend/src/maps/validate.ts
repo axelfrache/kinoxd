@@ -1,10 +1,10 @@
 // Validation of a map from anywhere (built-in, server catalog, imported file, co-op host): structure, then whether
 // the game can play it. Returns a clean copy (unknown fields dropped) when there is no error.
 import {
-  FACINGS, LIMITS, MAP_FORMAT, MAP_VERSION, PERK_IDS, PROP_MODELS, THEMES, TRAP_KINDS, WALLBUY_WEAPONS,
-  type Facing, type MapData, type MapObject, type MapOpening, type MapRoom, type Vec2, type WallMount,
+  FACINGS, FLOOR_LABELS, FLOORS, floorOf, LIMITS, MAP_FORMAT, MAP_VERSION, PERK_IDS, PROP_MODELS, THEMES, TRAP_KINDS, WALLBUY_WEAPONS,
+  type Facing, type MapData, type MapObject, type MapOpening, type MapRoom, type Rect, type Vec2, type WallMount,
 } from './format';
-import { computeWalls, mountRoom, pieceAt, reachableRooms, roomAt } from './layout';
+import { computeWalls, insideRect, mountRoom, pieceAt, reachableRooms, roomAt, stairsGeom, stairsRooms } from './layout';
 
 export interface MapCheck { map: MapData | null; errors: string[]; warnings: string[] }
 
@@ -34,6 +34,14 @@ const mount = (v: unknown, what: string): WallMount => {
   if (!isObj(v)) throw new Bad(`${what}: expected { at, facing }`);
   return { at: vec(v.at, what), facing: facing(v.facing, what) };
 };
+/** Copies a floor number onto `out` (left out on the ground floor). */
+const withFloor = <T extends { floor?: number }>(out: T, v: Record<string, unknown>, what: string): T => {
+  if (v.floor === undefined || v.floor === 0) return out;
+  const f = num(v.floor, `${what} floor`, 0, FLOORS - 1);
+  if (!Number.isInteger(f)) throw new Bad(`${what} floor: expected a whole number`);
+  if (f) out.floor = f;
+  return out;
+};
 const arr = (v: unknown, what: string, max: number) => {
   if (!Array.isArray(v)) throw new Bad(`${what}: expected a list`);
   if (v.length > max) throw new Bad(`${what}: ${max} at most`);
@@ -51,7 +59,7 @@ function room(v: unknown, i: number): MapRoom {
   const out: MapRoom = { id, name: str(v.name, `${w} name`, LIMITS.nameLen, id), rect, theme: oneOf(v.theme ?? 'bunker', Object.keys(THEMES) as (keyof typeof THEMES)[], `${w} theme`) };
   if (v.start) out.start = true;
   if (v.lights !== undefined) out.lights = arr(v.lights, `${w} lights`, 32).map(p => vec(p, `${w} light`));
-  return out;
+  return withFloor(out, v, w);
 }
 
 function opening(v: unknown, i: number): MapOpening {
@@ -60,12 +68,15 @@ function opening(v: unknown, i: number): MapOpening {
   const type = oneOf(v.type, ['window', 'door'] as const, `${w} type`);
   const o: MapOpening = { type, at: vec(v.at, w), width: num(v.width, `${w} width`, type === 'door' ? 1.5 : 1.2, type === 'door' ? 5 : 4) };
   if (type === 'door' && v.cost !== undefined) o.cost = Math.round(num(v.cost, `${w} cost`, 0, 100000));
-  return o;
+  return withFloor(o, v, w);
 }
 
 function object(v: unknown, i: number): MapObject {
   const w = `Object ${i + 1}`;
   if (!isObj(v)) throw new Bad(`${w}: expected an object`);
+  return withFloor(objectKind(v, w), v, w);
+}
+function objectKind(v: Record<string, unknown>, w: string): MapObject {
   const at = () => vec(v.at, w);
   switch (v.kind) {
     case 'spawn': return { kind: 'spawn', at: at() };
@@ -87,6 +98,11 @@ function object(v: unknown, i: number): MapObject {
       if (trap === 'electric') return { kind: 'trap', trap, at: at(), switch: sw };
       return { kind: 'trap', trap, at: at(), rot: v.rot ? 1 : 0, switch: sw };
     }
+    case 'stairs': {
+      const o: MapObject = { kind: 'stairs', at: at(), facing: facing(v.facing, w) };
+      if (v.cost !== undefined && v.cost !== 0) o.cost = Math.round(num(v.cost, `${w} cost`, 0, 100000));
+      return o;
+    }
     default: throw new Bad(`${w}: unknown kind ${JSON.stringify(v.kind)}`);
   }
 }
@@ -94,7 +110,7 @@ function object(v: unknown, i: number): MapObject {
 /** Structure only: throws on the first malformed field. */
 function parse(v: unknown): MapData {
   if (!isObj(v) || v.format !== MAP_FORMAT) throw new Bad('Not a Kinoxd map (format must be "kinoxd-map")');
-  if (v.version !== MAP_VERSION) throw new Bad(`Unsupported map version ${JSON.stringify(v.version)} (this game reads version ${MAP_VERSION})`);
+  if (v.version !== 1 && v.version !== MAP_VERSION) throw new Bad(`Unsupported map version ${JSON.stringify(v.version)} (this game reads versions 1 to ${MAP_VERSION})`);
   const id = str(v.id, 'id', 40);
   if (!MAP_ID_RE.test(id)) throw new Bad('id: lowercase letters, digits and dashes only');
   const m: MapData = {
@@ -120,26 +136,28 @@ function playable(m: MapData, errors: string[], warnings: string[]) {
     for (const p of r.lights ?? []) if (p[0] < x1 || p[0] > x2 || p[1] < z1 || p[1] > z2) errors.push(`A light of room "${r.name}" is outside it`);
   }
   for (let i = 0; i < m.rooms.length; i++) for (let j = i + 1; j < m.rooms.length; j++) {
+    if (floorOf(m.rooms[i]) !== floorOf(m.rooms[j])) continue;
     const a = m.rooms[i].rect, b = m.rooms[j].rect;
     if (a[0] < b[2] - 1e-3 && b[0] < a[2] - 1e-3 && a[1] < b[3] - 1e-3 && b[1] < a[3] - 1e-3) errors.push(`Rooms "${m.rooms[i].name}" and "${m.rooms[j].name}" overlap`);
   }
   if (!m.rooms.length) { errors.push('The map has no room'); return; }
   if (!m.rooms.some(r => r.start)) errors.push('No start room: mark the room players begin in');
+  for (const r of m.rooms) if (r.start && floorOf(r)) errors.push(`Start room "${r.name}" is upstairs: start rooms are on the ground floor`);
   if (errors.length) return;
 
   const { pieces, errors: wallErrors } = computeWalls(m);
   errors.push(...wallErrors);
   const reach = reachableRooms(m, pieces);
-  for (const r of m.rooms) if (!reach.has(r.id)) errors.push(`Room "${r.name}" cannot be reached: link it to a start room with a door`);
+  for (const r of m.rooms) if (!reach.has(r.id)) errors.push(`Room "${r.name}" cannot be reached: link it to a start room with a door${floorOf(r) ? ' or stairs' : ''}`);
   const windowsIn = (id: string) => pieces.some(p => p.gaps.some(g => g.type === 'window' && g.room === id));
   if (!m.rooms.some(r => r.start && windowsIn(r.id))) errors.push('Zombies come in through windows: a start room needs at least one');
 
-  const inRoom = (p: Vec2) => roomAt(m, p[0], p[1]);
-  const onWall = (o: WallMount, what: string) => {
-    const piece = pieceAt(pieces, o.at);
+  const inRoom = (p: Vec2, floor = 0) => roomAt(m, p[0], p[1], floor);
+  const onWall = (o: WallMount, what: string, floor = 0) => {
+    const piece = pieceAt(pieces, o.at, floor);
     if (!piece) { errors.push(`${what} at (${o.at[0]}, ${o.at[1]}) is not on a wall`); return false; }
     const alongX = o.facing === 'N' || o.facing === 'S', side = o.facing === 'S' || o.facing === 'E' ? piece.plus : piece.minus;
-    if (piece.alongX !== alongX || !side || mountRoom(m, o)?.id !== side) { errors.push(`${what} at (${o.at[0]}, ${o.at[1]}) must face into a room`); return false; }
+    if (piece.alongX !== alongX || !side || mountRoom(m, o, floor)?.id !== side) { errors.push(`${what} at (${o.at[0]}, ${o.at[1]}) must face into a room`); return false; }
     if (piece.gaps.some(g => { const v = piece.alongX ? o.at[0] : o.at[1]; return v > g.a - 0.4 && v < g.b + 0.4; })) { errors.push(`${what} at (${o.at[0]}, ${o.at[1]}) is in front of a window or door`); return false; }
     return true;
   };
@@ -148,19 +166,40 @@ function playable(m: MapData, errors: string[], warnings: string[]) {
   if (count('box') !== 1) errors.push(count('box') ? 'Only one mystery box per map' : 'No mystery box');
   if (count('overclock') !== 1) errors.push(count('overclock') ? 'Only one Overclock machine per map' : 'No Overclock machine');
   const seenPerks = new Set<string>();
+  const flights = m.objects.flatMap(o => o.kind === 'stairs' ? [stairsGeom(o)] : []);
+  /** Over a stairwell (on the stairs, or in the hole they climb through). */
+  const inWell = (p: Vec2, f: number) => flights.some(g => (g.floor === f || g.floor + 1 === f) && insideRect(g.rect, p[0], p[1], 0.3));
+  const overlaps = (a: Rect, b: Rect) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
   for (const o of m.objects) {
+    const f = floorOf(o), where = 'at' in o ? `at (${o.at[0]}, ${o.at[1]})` : '';
+    if (f && o.kind !== 'stairs' && o.kind !== 'prop' && o.kind !== 'perk' && o.kind !== 'wallbuy' && o.kind !== 'box' && o.kind !== 'overclock') {
+      errors.push(`${o.kind === 'spawn' ? 'Spawn' : 'Trap'} ${where} is upstairs: ${o.kind === 'spawn' ? 'spawns' : 'traps'} go on the ground floor`.replace('  ', ' '));
+      continue;
+    }
+    if ('at' in o && o.kind !== 'stairs' && o.kind !== 'prop' && o.kind !== 'wallbuy' && inWell(o.at, f)) errors.push(`${o.kind === 'box' ? 'Mystery box' : o.kind === 'perk' ? 'Perk machine' : o.kind === 'overclock' ? 'Overclock machine' : o.kind === 'spawn' ? 'Spawn' : 'Trap'} ${where} is in a stairwell`);
     switch (o.kind) {
       case 'spawn': if (!m.rooms.find(r => r.id === inRoom(o.at)?.id)?.start) errors.push(`Spawn at (${o.at[0]}, ${o.at[1]}) must be in a start room`); break;
+      case 'stairs': {
+        const g = stairsGeom(o), label = `Stairs at (${o.at[0]}, ${o.at[1]})`, { lower, upper } = stairsRooms(m, o);
+        if (f + 1 >= FLOORS) { errors.push(`${label} climb past the top floor (${FLOOR_LABELS[FLOORS - 1]})`); break; }
+        const fits = (r: MapRoom | null) => !!r && r.rect[0] <= g.rect[0] - 0.2 && r.rect[1] <= g.rect[1] - 0.2 && r.rect[2] >= g.rect[2] + 0.2 && r.rect[3] >= g.rect[3] + 0.2;
+        if (!lower || !fits(lower) || !insideRect(lower.rect, g.foot[0], g.foot[1], -0.3)) errors.push(`${label} must stand inside a room, with room to step on at the bottom`);
+        else if (!upper || !fits(upper) || !insideRect(upper.rect, g.head[0], g.head[1], -0.3))
+          errors.push(`${label} must climb into a room on the ${FLOOR_LABELS[f + 1].toLowerCase()}: draw one over the whole flight, with room to step off at the top`);
+        if (flights.some(h => h !== g && (h.floor === f || Math.abs(h.floor - f) === 1) && overlaps(h.rect, g.rect) && flights.indexOf(h) < flights.indexOf(g)))
+          errors.push(`${label} run into other stairs`);
+        break;
+      }
       case 'perk':
-        if (!inRoom(o.at)) errors.push(`Perk machine at (${o.at[0]}, ${o.at[1]}) is outside the rooms`);
+        if (!inRoom(o.at, f)) errors.push(`Perk machine at (${o.at[0]}, ${o.at[1]}) is outside the rooms`);
         if (seenPerks.has(o.perk)) warnings.push(`${o.perk} is sold by more than one machine`);
         seenPerks.add(o.perk); break;
       case 'box': case 'overclock': {
-        const r = inRoom(o.at);
+        const r = inRoom(o.at, f);
         if (!r) errors.push(`${o.kind === 'box' ? 'Mystery box' : 'Overclock machine'} at (${o.at[0]}, ${o.at[1]}) is outside the rooms`);
         break;
       }
-      case 'wallbuy': onWall(o, 'Wall weapon'); break;
+      case 'wallbuy': onWall(o, 'Wall weapon', f); break;
       case 'trap':
         onWall(o.switch, 'Trap switch');
         if (o.trap === 'electric' && !pieces.some(p => p.gaps.some(g => {
