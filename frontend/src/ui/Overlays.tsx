@@ -237,7 +237,7 @@ export function PauseMenu({ hud, game }: P) {
         <h2>PAUSE</h2>
         <div className="pauseBtns">
           <button className="btn" onClick={() => game()?.resume()}>RESUME</button>
-          <button className="btn" onClick={() => game()?.restart()}>RESTART</button>
+          <button className="btn" onClick={() => game()?.quit()}>QUIT</button>
           <button className="btn" onClick={() => game()?.toggleFullscreen()}>{fsLabel}</button>
         </div>
         {!touch && <label className="sensLabel">MOUSE SENSITIVITY <span id="sensVal">{sens.toFixed(1)}</span>

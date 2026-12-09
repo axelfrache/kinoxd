@@ -58,7 +58,7 @@ export interface GameApi {
    */
   start(mode: GameMode, net?: NetClient, map?: MapData): void;
   /** On-screen controls (phones). */
-  touch: TouchApi; resume(): void; restart(): void; toggleFullscreen(): void; setSens(v: number): void; dispose(): void;
+  touch: TouchApi; resume(): void; restart(): void; quit(): void; toggleFullscreen(): void; setSens(v: number): void; dispose(): void;
 }
 
 export async function createGame(container: HTMLElement, hud: HudStore): Promise<GameApi> {
@@ -1282,6 +1282,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     touch: touchApi,
     resume,
     restart: () => location.reload(),
+    quit: () => location.reload(), // back to the main menu (and out of the co-op room)
     toggleFullscreen() {
       if (isFullscreen()) { G.wantFs = false; exitFullscreen(); }
       else { G.wantFs = true; enterFullscreen(); }
