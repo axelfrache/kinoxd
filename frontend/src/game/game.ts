@@ -481,7 +481,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
       const gy = world.groundAt(p.x, p.z, p.y - n.v.y * dt) + 0.08;
       if (p.y < gy) { p.y = gy; if (Math.abs(n.v.y) > 1.5 && n.bounced++ < 4) sfx.bounce(); n.v.y = Math.abs(n.v.y) * 0.35; n.v.x *= 0.6; n.v.z *= 0.6; }
       const nr = world.roomAt(p.x, p.z, p.y - 0.5);
-      if (nr && p.y > nr.y + 3.1 && !world.stairsAt(p.x, p.z, nr.y)) { p.y = nr.y + 3.1; n.v.y = -Math.abs(n.v.y) * 0.3; }
+      if (nr && p.y > nr.y + 3.1 && !world.holeAt(p.x, p.z, nr.floor + 1)) { p.y = nr.y + 3.1; n.v.y = -Math.abs(n.v.y) * 0.3; }
       const bx = p.x, bz = p.z; collideCircle(p, 0.08, world.colliders, false, -0.05, 0.1);
       const nx = p.x - bx, nz = p.z - bz, nl = Math.hypot(nx, nz);
       if (nl > 1e-5) { const ux = nx / nl, uz = nz / nl, dot = n.v.x * ux + n.v.z * uz; if (dot < 0) { n.v.x -= 1.6 * dot * ux; n.v.z -= 1.6 * dot * uz; n.v.x *= 0.6; n.v.z *= 0.6; } }
