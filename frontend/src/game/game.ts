@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildWorld, outlined, collideCircle, type PerkDef, type WallBuy, type Door, type PerkMachine, type GameWindow, type MysteryBox } from './world';
-import { WEAPONS, BOX_POOL, BOX_WEIGHT, PAP_COST, papDef, buildViewModel, buildKnife, buildGrenadeHand, gunModel, viewScale, adsOffset, viewHip, viewAdsZ, type WeaponDef } from './weapons';
+import { KnifeView, KNIFE, knifeDip } from './knife';
+import { WEAPONS, BOX_POOL, BOX_WEIGHT, PAP_COST, papDef, buildViewModel, buildGrenadeHand, gunModel, viewScale, adsOffset, viewHip, viewAdsZ, type WeaponDef } from './weapons';
 import { buildTraps, buildPap, makeBolt, type Trap, type Pap, type TrapCtx } from './traps';
 import { loadAll, A } from './assets';
 import { createSky, NIGHT_HORIZON, BLOOD_HORIZON } from './sky';
@@ -90,7 +91,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   const G = {
     state: 'menu' as 'menu' | 'play' | 'over', paused: false, locked: false, noLock: false, round: 0, inRound: false, breakT: 0,
     points: 500, kills: 0, heads: 0, toSpawn: 0, spawnT: 0, inv: [] as InvWeapon[], cur: 0, vm: null as THREE.Group | null,
-    fireT: 0, reloadT: 0, reloading: false, mouseDown: false, clicked: false, swapT: 0, knifeT: 0, knifeHit: false,
+    fireT: 0, reloadT: 0, reloading: false, mouseDown: false, clicked: false, swapT: 0, knifeT: 0, knifeHit: false, knifeSide: 1, knifeTarget: null as Zombie | null,
     recoil: 0, bloom: 0, flashT: 0, perks: new Set<string>(), powers: { x2: 0, insta: 0 } as Record<'x2' | 'insta', number>,
     drops: [] as { id: DropId; m: THREE.Mesh; life: number; key: number }[], dropsRound: 0,
     repairT: 0, repairPts: 0, time: 0, interact: null as Interact | null, dogRound: false, lastKill: new THREE.Vector3(),
@@ -122,7 +123,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
 
   const nadeVm = buildGrenadeHand(); nadeVm.visible = false; vScene.add(nadeVm);
   const boomLight = new THREE.PointLight(0xffa040, 0, 14, 1.4); scene.add(boomLight);
-  const knifeVm = buildKnife(); knifeVm.visible = false; knifeVm.scale.setScalar(0.8); vScene.add(knifeVm);
+  const knifeView = new KnifeView(); vScene.add(knifeView.group);
   const spawnLight = new THREE.PointLight(0xff6040, 0, 10, 1.5); scene.add(spawnLight);
   zombies.onDeath = z => {
     G.lastKill.copy(z.root.position);
@@ -225,7 +226,8 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   }
   function startReload() {
     const w = curW();
-    if (!w || w.inMachine || G.reloading || w.mag >= w.def.mag || w.reserve <= 0 || G.knifeT > 0) return;
+    if (!w || w.inMachine || G.reloading || w.mag >= w.def.mag || w.reserve <= 0 || knifeBusy()) return;
+    cancelKnife();
     G.reloading = true; G.reloadT = w.def.reload * (G.perks.has('quick') ? 0.5 : 1); sfx.reload();
   }
   const ray = new THREE.Raycaster();
@@ -265,7 +267,8 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   }
   function fire() {
     const w = curW();
-    if (!w || w.inMachine || life.st !== 0 || G.reloading || G.swapT > 0 || G.knifeT > 0 || G.throwT > 0 || G.fireT > 0) return;
+    if (!w || w.inMachine || life.st !== 0 || G.reloading || G.swapT > 0 || knifeBusy() || G.throwT > 0 || G.fireT > 0) return;
+    cancelKnife();
     if (w.mag <= 0) { if (w.reserve > 0) startReload(); else sfx.empty(); G.fireT = 0.25; return; }
     const d = w.def;
     w.mag--; G.fireT = 60 / (d.rpm * (G.perks.has('double') && !d.wonder ? 1.33 : 1));
@@ -422,7 +425,8 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   // ---------- Grenades ----------
   const nadeGeo = new THREE.IcosahedronGeometry(0.08, 1), nadeMat = new THREE.MeshLambertMaterial({ color: 0x3d4a2a });
   function throwNade() {
-    if (G.nades <= 0 || G.throwT > 0 || G.knifeT > 0 || life.st !== 0) return;
+    if (G.nades <= 0 || G.throwT > 0 || knifeBusy() || life.st !== 0) return;
+    cancelKnife();
     G.nades--; G.throwT = 0.55; G.nadeOut = false; G.reloading = false; sfx.pin();
   }
   function releaseNade() {
@@ -448,21 +452,50 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
       }
     }
   }
+  /** The slash itself can't be interrupted; its recovery can. */
+  const knifeBusy = () => G.knifeT > 0 && !G.knifeHit;
+  function cancelKnife() { if (G.knifeT > 0 && G.knifeHit) G.knifeT = 0; }
   function knife() {
-    if (G.knifeT > 0 || G.swapT > 0 || life.st !== 0) return;
-    G.reloading = false; G.knifeT = 0.55; G.knifeHit = false; sfx.knife();
+    if (knifeBusy() || G.swapT > 0 || life.st !== 0) return;
+    G.reloading = false; G.knifeT = KNIFE.dur; G.knifeHit = false; G.knifeTarget = null;
+    G.knifeSide ^= 1; knifeView.side = G.knifeSide;
+    sfx.knife(); send('all', { k: 'knife' });
   }
-  function knifeStrike() {
+  /** Closest zombie in front within reach. */
+  function knifeTarget(range: number) {
     const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
-    let best: Zombie | null = null, bd = 2.0;
+    let best: Zombie | null = null, bd = range;
     for (const z of zombies.list) {
       if (z.dead || z.state === 'outside') continue;
       const dx = z.root.position.x - player.pos.x, dz = z.root.position.z - player.pos.z, d = Math.hypot(dx, dz);
       if (d < bd && (dx * fwd.x + dz * fwd.z) / (d || 1) > 0.55) { best = z; bd = d; }
     }
-    if (!best) return;
-    const r = damageZ(best, 150, { pts: 130 });
-    burst(best.body.getWorldPosition(new THREE.Vector3()), 0x6b8f3a, 8, 3);
+    return best;
+  }
+  /** Runs every frame of a slash: picks the target when the slash starts, lunges toward it, strikes at the end. */
+  function updateKnife(dt: number) {
+    const e0 = KNIFE.dur - G.knifeT;
+    G.knifeT = Math.max(0, G.knifeT - dt);
+    const e = KNIFE.dur - G.knifeT;
+    if (e0 < KNIFE.wind && e >= KNIFE.wind) G.knifeTarget = knifeTarget(KNIFE.range + KNIFE.lunge);
+    const t = G.knifeTarget;
+    if (t && !G.knifeHit && e >= KNIFE.wind) {
+      // short lunge so a zombie just out of reach still gets hit
+      const dx = t.root.position.x - player.pos.x, dz = t.root.position.z - player.pos.z, d = Math.hypot(dx, dz);
+      const step = Math.min(KNIFE.lunge / (KNIFE.hit - KNIFE.wind) * dt, d - 1.0);
+      if (step > 0) { player.pos.x += dx / d * step; player.pos.z += dz / d * step; }
+    }
+    if (!G.knifeHit && e >= KNIFE.hit) { G.knifeHit = true; knifeStrike(); }
+  }
+  function knifeStrike() {
+    let z = G.knifeTarget;
+    if (!z || z.dead || Math.hypot(z.root.position.x - player.pos.x, z.root.position.z - player.pos.z) > KNIFE.range) z = knifeTarget(KNIFE.range);
+    G.knifeTarget = null;
+    if (!z) return;
+    const r = damageZ(z, 150, { pts: 130 });
+    burst(z.body.getWorldPosition(new THREE.Vector3()), 0x6b8f3a, 8, 3);
+    sfx.knifeHit(); player.shake = Math.max(player.shake, 0.3);
+    camera.fov -= 4; camera.updateProjectionMatrix(); // punch; eases back with the normal FOV blend
     if (r) hitmarker(r.killed);
   }
   function onKill(z: Zombie, pts: number, head: boolean) {
@@ -918,6 +951,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
         break;
       }
       case 'revive': if (life.st === 1) { getUp(0.5); banner('REVIVED', '', 2); sfx.powerup(); } break;
+      case 'knife': { avatars.knife(from); const c = avatars.chest(from); if (c) withVolume(1 - c.distanceTo(player.pos) / 30, () => sfx.knife()); break; }
       case 'shot': { const c = avatars.chest(from); if (c) withVolume(1 - c.distanceTo(player.pos) / 40, () => sfx.shot(m.s)); break; }
       case 'boom': explodeFx(new THREE.Vector3(...m.p), m.r, m.c, m.small); break;
       case 'over': gameOver(); break;
@@ -1038,14 +1072,9 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     }
     if (G.reloading && cw) { const k = Math.sin(Math.min(1, 1 - G.reloadT / (cw.def.reload * (G.perks.has('quick') ? 0.5 : 1))) * Math.PI); vm.rotation.x -= k * 0.7; vm.rotation.z = k * 0.4; vm.position.y -= k * 0.08; }
     if (G.swapT > 0) vm.position.y -= G.swapT * 0.9;
-    if (G.knifeT > 0) { const k = Math.sin((1 - G.knifeT / 0.55) * Math.PI); vm.rotation.y = -k * 1.2; vm.position.x -= k * 0.25; vm.position.z -= k * 0.15; }
-    knifeVm.visible = G.knifeT > 0;
-    if (G.knifeT > 0) {
-      const k = 1 - G.knifeT / 0.55, s = Math.sin(k * Math.PI);
-      vm.position.y -= s * 0.35;
-      knifeVm.position.set(0.25 - k * 0.45, -0.2 + s * 0.08, -0.35 - s * 0.15);
-      knifeVm.rotation.set(-0.3, 0.9 - k * 1.6, -0.6);
-    }
+    const ke = G.knifeT > 0 ? KNIFE.dur - G.knifeT : null;
+    if (ke !== null) { const k = knifeDip(ke); vm.position.y -= k * 0.4; vm.rotation.x -= k * 0.5; }
+    knifeView.update(ke, dt);
     const muzzle = vm.userData.muzzle as THREE.Group;
     muzzle.visible = G.flashT > 0;
     if (G.flashT > 0) muzzle.rotation.z = Math.random() * 6;
@@ -1091,7 +1120,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
       G.bloom = Math.max(0, G.bloom - dt * 0.12);
       if (G.throwT > 0) { G.throwT -= dt; if (!G.nadeOut && G.throwT < 0.25) { G.nadeOut = true; releaseNade(); } }
       if (G.time - G.lastShot > 0.12 && G.recoilRec > 0) { const r = Math.min(G.recoilRec, G.recoilRec * dt * 7 + dt * 0.01); player.pitch -= r; G.recoilRec -= r; }
-      if (G.knifeT > 0) { G.knifeT -= dt; if (!G.knifeHit && G.knifeT < 0.38) { G.knifeHit = true; knifeStrike(); } }
+      if (G.knifeT > 0) updateKnife(dt);
       if (G.reloading) {
         G.reloadT -= dt;
         const w = curW();
