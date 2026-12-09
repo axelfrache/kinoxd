@@ -6,6 +6,7 @@ import { buildTraps, buildPap, makeBolt, type Trap, type Pap, type TrapCtx } fro
 import { loadAll, A } from './assets';
 import { PERKS } from './perks';
 import { isTouchDevice, loadTouchSettings, saveTouchSettings, TOUCH_LOOK, type TouchSettings } from './touch';
+import { canFullscreen, enterFullscreen, exitFullscreen, isFullscreen, onFullscreenChange } from './fullscreen';
 import { FACING_VEC, facingYaw, type MapData } from '../maps/format';
 import { mountPoint } from '../maps/layout';
 import { builtinMap, DEFAULT_MAP_ID } from '../maps/builtin';
@@ -45,6 +46,8 @@ export interface TouchApi {
   use(down: boolean): void;
   /** Lets go of everything (controls hidden). */
   release(): void;
+  /** Asks for fullscreen (call it from a tap handler). */
+  fullscreen(): void;
   setSettings(patch: Partial<TouchSettings>): void;
 }
 
@@ -901,14 +904,14 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   // ---------- Input ----------
   const canvas = renderer.domElement;
   let touchCfg = loadTouchSettings();
-  hud.set({ touch: touchCfg.enabled, autoFire: touchCfg.autoFire, touchLook: touchCfg.look });
+  hud.set({ touch: touchCfg.enabled, touchCfg, canFs: canFullscreen() });
   function lock() {
     const root = document.documentElement;
     if (touchCfg.enabled) {
-      // no pointer to lock on a phone: fullscreen and landscape when the browser allows it
+      // no pointer to lock on a phone: fullscreen and landscape when the browser allows it (only works when this
+      // runs inside a tap: the menus also ask for it from their own handlers, before anything asynchronous)
       G.noLock = true;
-      const landscape = () => (screen.orientation as unknown as { lock?(o: string): Promise<void> })?.lock?.('landscape').catch(() => {});
-      if (!document.fullscreenElement && root.requestFullscreen && G.wantFs !== false) root.requestFullscreen({ navigationUI: 'hide' }).then(landscape, () => {});
+      if (G.wantFs !== false) enterFullscreen();
       return;
     }
     const goLock = () => {
@@ -922,10 +925,11 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   function lockFailed() { G.noLock = true; canvas.style.cursor = 'crosshair'; }
   const fp = (document as unknown as { featurePolicy?: { allowsFeature(f: string): boolean } }).featurePolicy;
   if (fp && !fp.allowsFeature('pointer-lock')) lockFailed();
-  on(document, 'fullscreenchange', () => {
-    if (!document.fullscreenElement && G.state === 'play' && !G.paused) pause();
-    hud.set({ fsLabel: document.fullscreenElement ? 'EXIT FULLSCREEN' : 'FULLSCREEN' });
-  });
+  const fsChange = () => {
+    if (!isFullscreen() && G.state === 'play' && !G.paused) pause();
+    hud.set({ fsLabel: isFullscreen() ? 'EXIT FULLSCREEN' : 'FULLSCREEN', fullscreen: isFullscreen() });
+  };
+  disposers.push(onFullscreenChange(fsChange));
   canvas.style.cursor = 'none';
   let started = false;
   function start(mode: GameMode, client?: NetClient, map?: MapData) {
@@ -935,6 +939,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
       level = buildLevel(map); ({ world, papM, traps } = level); zombies.world = world;
     }
     player.pos.copy(spawnPoint(0));
+    if (touchCfg.enabled) touchApi.setSettings({ games: touchCfg.games + 1 }); // the button names fade out after the first games
     rules = MODES[mode];
     zombies.lod = { outlineDist: rules.outlineDist, animDist: rules.animDist };
     if (!rules.perks) world.removePerks();
@@ -1086,7 +1091,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   const releaseAll = () => { player.keys = {}; G.mouseDown = false; player.ads = false; };
   on(window, 'blur', releaseAll);
   on(document, 'visibilitychange', releaseAll);
-  on(document, 'fullscreenchange', releaseAll);
+  disposers.push(onFullscreenChange(releaseAll));
   on(document, 'pointerlockchange', releaseAll);
 
   // Touch auto-fire: is the crosshair on a zombie within the weapon's range? (checked ten times a second)
@@ -1120,10 +1125,11 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     use(down) { player.keys.KeyF = down && playing(); if (down && playing()) interact(G.interact); },
     swap() { if (playing() && G.inv.length > 1) equip((G.cur + 1) % G.inv.length); },
     pause() { pause(); },
+    fullscreen() { G.wantFs = true; enterFullscreen(); },
     release() { player.stick.x = player.stick.y = 0; G.mouseDown = false; player.keys.ShiftLeft = player.keys.Space = player.keys.KeyF = false; },
     setSettings(patch) {
       touchCfg = { ...touchCfg, ...patch }; saveTouchSettings(touchCfg);
-      hud.set({ touch: touchCfg.enabled, autoFire: touchCfg.autoFire, touchLook: touchCfg.look });
+      hud.set({ touch: touchCfg.enabled, touchCfg });
       canvas.style.cursor = touchCfg.enabled ? 'default' : 'none';
     },
   };
@@ -1268,8 +1274,8 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     resume,
     restart: () => location.reload(),
     toggleFullscreen() {
-      if (document.fullscreenElement) { G.wantFs = false; document.exitFullscreen(); }
-      else { G.wantFs = true; document.documentElement.requestFullscreen?.().catch(() => {}); }
+      if (isFullscreen()) { G.wantFs = false; exitFullscreen(); }
+      else { G.wantFs = true; enterFullscreen(); }
     },
     setSens(v: number) { player.sens = v; hud.set({ sens: v }); },
     dispose() {

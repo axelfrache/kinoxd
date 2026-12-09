@@ -4,6 +4,8 @@ import { MODES, type GameMode } from '../game/modes';
 import type { LobbyState } from '../net/client';
 import type { MapsConfig } from '../net/protocol';
 import { refName, type MapOption } from '../maps/catalog';
+import { showLabels } from '../game/touch';
+import { isIPhone, isStandalone } from '../game/fullscreen';
 import { useState } from 'react';
 
 type P = { hud: HudStore; game: () => GameApi | null };
@@ -19,6 +21,7 @@ export interface MapPicker {
 }
 
 const NAME_KEY = 'kinoxd.name';
+const IPHONE_HINT_KEY = 'kinoxd.iphoneHint';
 const SOURCE_TAG: Record<MapOption['source'], string> = { builtin: '', server: 'SERVER', custom: 'MINE' };
 
 function MapSelect({ maps }: { maps: MapPicker }) {
@@ -176,6 +179,7 @@ export function StartScreen({ hud, game, lobby, actions, maps, play: playMap }: 
             : <CoopSetup lobby={lobby} actions={actions} maps={maps} />}
         </>}
 
+        {touch && <IPhoneHint />}
         <footer className="menuFoot">
           <div className="footLinks">
             <button className="linkBtn" onClick={() => setShowKeys(v => !v)}>{showKeys ? 'Hide controls' : 'Show controls'}</button>
@@ -191,17 +195,35 @@ export function StartScreen({ hud, game, lobby, actions, maps, play: playMap }: 
 }
 
 function TouchSettings({ hud, game }: P) {
-  const touch = useHud(hud, s => s.touch), autoFire = useHud(hud, s => s.autoFire), look = useHud(hud, s => s.touchLook);
+  const touch = useHud(hud, s => s.touch), cfg = useHud(hud, s => s.touchCfg);
   const set = game()?.touch.setSettings;
+  const slider = (label: string, v: number, min: number, max: number, step: number, k: 'look' | 'opacity' | 'size', fmt = (n: number) => n.toFixed(1)) => (
+    <label className="sensLabel">{label} <span>{fmt(v)}</span>
+      <input type="range" min={min} max={max} step={step} value={v} onChange={e => set?.({ [k]: +e.target.value })} />
+    </label>
+  );
   return (
     <div className="touchSettings">
       <label className="toggle"><input type="checkbox" checked={touch} onChange={e => set?.({ enabled: e.target.checked })} />TOUCH CONTROLS</label>
       {touch && <>
-        <label className="toggle"><input type="checkbox" checked={autoFire} onChange={e => set?.({ autoFire: e.target.checked })} /><span>AUTO-FIRE<small>shoots when the crosshair is on a zombie</small></span></label>
-        <label className="sensLabel">LOOK SPEED <span>{look.toFixed(1)}</span>
-          <input type="range" min="0.2" max="3" step="0.1" value={look} onChange={e => set?.({ look: +e.target.value })} />
-        </label>
+        <label className="toggle"><input type="checkbox" checked={cfg.autoFire} onChange={e => set?.({ autoFire: e.target.checked })} /><span>AUTO-FIRE<small>shoots when the crosshair is on a zombie</small></span></label>
+        <label className="toggle"><input type="checkbox" checked={showLabels(cfg)} onChange={e => set?.({ labels: e.target.checked ? 'on' : 'off' })} /><span>BUTTON NAMES<small>shown during your first games</small></span></label>
+        {slider('LOOK SPEED', cfg.look, 0.2, 3, 0.1, 'look')}
+        {slider('BUTTON OPACITY', cfg.opacity, 0.3, 1, 0.05, 'opacity', n => Math.round(n * 100) + '%')}
+        {slider('BUTTON SIZE', cfg.size, 0.8, 1.25, 0.05, 'size', n => Math.round(n * 100) + '%')}
       </>}
+    </div>
+  );
+}
+
+/** iPhone Safari cannot go fullscreen: the game does when it is opened from the home screen. */
+function IPhoneHint() {
+  const [hidden, setHidden] = useState(() => localStorage.getItem(IPHONE_HINT_KEY) === '1');
+  if (hidden || !isIPhone() || isStandalone()) return null;
+  return (
+    <div className="iphoneHint">
+      <span><b>Full screen on iPhone:</b> tap Share, then <b>Add to Home Screen</b>, and open Kinoxd from there.</span>
+      <button className="linkBtn" onClick={() => { localStorage.setItem(IPHONE_HINT_KEY, '1'); setHidden(true); }}>Got it</button>
     </div>
   );
 }
