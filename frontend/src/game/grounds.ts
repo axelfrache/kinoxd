@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { A } from './assets';
+import { A, type ModelKey } from './assets';
 import type { MapData } from '../maps/format';
 import { floorOf } from '../maps/format';
 import type { GameWindow } from './world';
@@ -10,7 +10,9 @@ import type { GameWindow } from './world';
  * a small graveyard, lanterns and hills on the horizon. Pure decor (no colliders), laid out from the map itself:
  * nothing is put on the building, nor in the lane in front of a window, where the zombies spawn and walk in.
  */
-export function buildGrounds(scene: THREE.Object3D, map: MapData, windows: GameWindow[]) {
+type Prop = (key: ModelKey, x: number, z: number, ry?: number, size?: number | null, collide?: boolean, y?: number) => THREE.Object3D;
+
+export function buildGrounds(scene: THREE.Object3D, map: MapData, windows: GameWindow[], prop: Prop) {
   const rand = seeded(21);
   const rooms = map.rooms.filter(r => floorOf(r) === 0).map(r => r.rect);
   const minX = Math.min(...rooms.map(r => r[0])), minZ = Math.min(...rooms.map(r => r[1]));
@@ -118,8 +120,12 @@ export function buildGrounds(scene: THREE.Object3D, map: MapData, windows: GameW
   for (let i = 0; i < 400 && trees < 22; i++) {
     const x = wx0 + 2 + rand() * (wx1 - wx0 - 4), z = wz0 + 2 + rand() * (wz1 - wz0 - 4);
     if (!clear(x, z, 1.6) || onPath(x, z, 1.6)) continue;
-    tree(x, z); trees++;
+    // one in four is a crooked pine (Kenney Graveyard Kit), the rest bare branches
+    if (trees % 4 === 3) prop('pine', x, z, rand() * 6, 2.6 + rand(), false); else tree(x, z);
+    trees++;
   }
+  // jack-o'-lanterns at the gate
+  for (const s of [-1, 1]) prop('jackOLantern', cx + s * (gate + 1.1), wz1 - 0.9, s * 0.5 + Math.PI, 0.55, false);
 
   // ---------- graveyard: rows of headstones in the widest clear corner ----------
   const corners: [number, number, number, number][] = [[wx0 + 2, wz0 + 2, 1, 1], [wx1 - 2, wz0 + 2, -1, 1], [wx0 + 2, wz1 - 2, 1, -1], [wx1 - 2, wz1 - 2, -1, -1]];
@@ -131,14 +137,30 @@ export function buildGrounds(scene: THREE.Object3D, map: MapData, windows: GameW
     }
     return out;
   };
-  const yard = corners.map(spots).sort((a, b) => b.length - a.length)[0];
+  let yard = corners.map(spots).sort((a, b) => b.length - a.length)[0];
   if (yard.length) {
     // a lantern at the graveyard's corner nearest the house
     const [lx, lz] = yard.reduce((best, s) => Math.hypot(s[0] - cx, s[1] - (minZ + maxZ) / 2) < Math.hypot(best[0] - cx, best[1] - (minZ + maxZ) / 2) ? s : best);
     if (clear(lx + 0.9, lz, 0.3)) lantern(lx + 0.9, lz);
   }
+  if (yard.length) {
+    // the graveyard's far corner: a crypt, an obelisk at its gate, and a grave dug open with the coffin beside it
+    const far = yard.reduce((best, s) => Math.hypot(s[0] - cx, s[1] - (minZ + maxZ) / 2) > Math.hypot(best[0] - cx, best[1] - (minZ + maxZ) / 2) ? s : best);
+    const sx = Math.sign(far[0] - cx) || 1, sz = Math.sign(far[1] - (minZ + maxZ) / 2) || 1;
+    prop('crypt', far[0] - sx * 0.6, far[1] - sz * 0.2, sz > 0 ? Math.PI : 0, 4.6, false);
+    for (const k of [-1, 1]) prop('obelisk', far[0] - sx * (0.6 + k * 2.4), far[1] - sz * 3.2, 0, 0.8, false);
+    yard = yard.filter(s => Math.abs(s[0] - far[0]) > 3 || Math.abs(s[1] - far[1]) > 3.4); // no headstone inside the crypt
+  }
+  let dug = false;
   for (const [x, z] of yard) {
     if (rand() < 0.15) continue;
+    if (!dug && rand() < 0.2) {
+      dug = true;
+      const pit = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.02, 1.6), new THREE.MeshBasicMaterial({ color: 0x0b0906 }));
+      pit.position.set(x, 0.012, z + 0.8); scene.add(pit);
+      prop('coffinOld', x + 1, z + 0.9, 0.2, 2, false); prop('shovel', x - 0.7, z + 1.5, 1.2, 0.9, false);
+      continue;
+    }
     const ry = (rand() - 0.5) * 0.25, lean = (rand() - 0.5) * 0.3, kind = rand();
     if (kind < 0.45) {
       add(new THREE.BoxGeometry(0.6, 0.7, 0.14), graveMat, x, 0.35, z, lean, ry);

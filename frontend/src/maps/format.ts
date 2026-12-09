@@ -96,6 +96,12 @@ export const PROP_MODELS = [
   'barrel', 'pallet', 'palletBroken', 'couch', 'pipes', 'wheels', 'trash1', 'trash2', 'cinder', 'crate', 'wheel',
   'barrierP', 'barrierT', 'barrierT2', 'cone', 'cone2', 'containerR', 'containerG', 'hydrant', 'streetLight', 'trafficLight',
   'truck', 'pickup', 'sports', 'truckA', 'pickupA', 'sportsCar', 'waterTower', 'sign', 'blood1', 'blood2', 'blood3',
+  'bookcase', 'tableLarge', 'chair', 'bench', 'bookStand', 'books1', 'books2', 'candleStand', 'candles3', 'chandelier',
+  'chestWood', 'cabinet', 'bed', 'nightstand', 'banner1', 'banner2', 'shield', 'weaponStand', 'wallLantern', 'vase1',
+  'vase2', 'vaseBroken', 'cauldron', 'pot', 'barrelApples', 'crateCarrots', 'shelfBottles', 'shelfArch', 'workbench', 'stool',
+  'bucket', 'cage', 'potion', 'plate', 'mug', 'bookRow1', 'bookRow2', 'bookRow3', 'skull', 'skullCandle', 'candlesMelted', 'coffin', 'jackOLantern',
+  'ribcage', 'bone', 'deadTree', 'plaqueCandles', 'crypt', 'coffinOld', 'shovel', 'fireBasket', 'urn', 'rocks',
+  'pine', 'benchOld', 'obelisk', 'rug', 'rugRound',
 ] as const;
 export const TRAP_KINDS: TrapKind[] = ['electric', 'fire', 'shutters'];
 export const TRAP_LABELS: Record<TrapKind, string> = { electric: 'Electric doorway', fire: 'Fire grate', shutters: 'Armored shutters' };
