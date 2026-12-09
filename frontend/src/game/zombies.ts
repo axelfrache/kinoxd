@@ -72,10 +72,13 @@ export class Zombies {
     const ty = TYPES[typeKey];
     const root = new THREE.Group(), obj = instance(ty.model);
     if (!scaleCache[typeKey]) {
-      const b = new THREE.Box3().setFromObject(obj), s = new THREE.Vector3(); b.getSize(s);
+      // The dog's skeleton (converted from Unity) scales the mesh down while skinning: measure the skinned pose.
+      if (ty.dog) obj.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(obj, !!ty.dog), s = new THREE.Vector3(); b.getSize(s);
       scaleCache[typeKey] = ty.h / (s.y || 1);
     }
     obj.scale.multiplyScalar(scaleCache[typeKey]); root.add(obj);
+    if (ty.dog) obj.position.z = -0.35; // its pivot is the pelvis: centre the body (tail to snout) on the root
     const mats: ZMat[] = [], outlines: THREE.Object3D[] = [];
     obj.traverse(o => {
       const m = o as THREE.Mesh;
@@ -93,7 +96,7 @@ export class Zombies {
     const body = new THREE.Mesh(ty.dog ? new THREE.BoxGeometry(0.45, 0.6, 1.1) : new THREE.BoxGeometry(ty.w, ty.h * 0.68, 0.45), hitMat);
     body.position.y = ty.dog ? 0.5 : ty.h * 0.4;
     const head = new THREE.Mesh(new THREE.BoxGeometry(ty.dog ? 0.35 : 0.42, ty.dog ? 0.35 : 0.42, ty.dog ? 0.45 : 0.42), hitMat);
-    head.position.set(0, ty.dog ? 0.75 : ty.h * 0.88, ty.dog ? 0.62 : 0);
+    head.position.set(0, ty.dog ? 0.68 : ty.h * 0.88, ty.dog ? 0.48 : 0);
     root.add(body, head);
     const z: Zombie = { id, type: typeKey, ty, root, obj, mixer, acts, mats, body, head, headBone: ty.dog ? null : obj.getObjectByName('Head'),
       hp: hp * ty.hp, speed: speed * ty.spd, dmg: ty.dmg, state: 'inside', cur: null, curAct: null,

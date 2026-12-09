@@ -9,7 +9,8 @@ export const INK = 0x0d0f13;
 const MODELS = {
   zBasic: 'Characters/glTF/Zombie_Basic.gltf', zChubby: 'Characters/glTF/Zombie_Chubby.gltf',
   zArm: 'Characters/glTF/Zombie_Arm.gltf', zRib: 'Characters/glTF/Zombie_Ribcage.gltf',
-  dog: 'Characters/glTF/Characters_GermanShepherd.gltf',
+  // Demon Dog (InfinityPBR, free low-poly), converted from FBX with scripts/convert-dog.mjs
+  dog: 'Characters/glTF/DemonDog.gltf',
   // Guns: Quaternius Ultimate Gun Pack (CC0), converted from OBJ, barrel toward +Z like the kit models
   pistol: 'Weapons/glTF/Pistol_2.gltf', revolver: 'Weapons/glTF/Revolver_2.gltf',
   shotgun: 'Weapons/glTF/Shotgun_1.gltf', shotgunShort: 'Weapons/glTF/Shotgun_ShortStock.gltf',
