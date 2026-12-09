@@ -33,7 +33,8 @@ export function makeBolt(a: THREE.Vector3, b: THREE.Vector3, color = 0x7fd4ff, t
 }
 
 function addCol(world: World, obj: THREE.Object3D) {
-  obj.updateMatrixWorld(true);
+  // parents first: called while building, before any render has computed the group's world matrix
+  obj.updateWorldMatrix(true, true);
   const b = new THREE.Box3().setFromObject(obj);
   world.colliders.push({ minX: b.min.x, maxX: b.max.x, minZ: b.min.z, maxZ: b.max.z, type: 'wall', active: true });
 }
