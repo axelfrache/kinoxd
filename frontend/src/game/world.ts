@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { A, instance, INK, type ModelKey, type TexKey } from './assets';
 import type { WeaponDef } from './weapons';
+import { buildExterior, groundTexture } from './exterior';
 export { INK };
 
 const lineMat = new THREE.LineBasicMaterial({ color: INK });
@@ -168,7 +169,8 @@ export function buildWorld(scene: THREE.Scene): World {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
     m.rotation.x = down ? Math.PI / 2 : -Math.PI / 2; m.position.set(x, y, z); scene.add(m); return m;
   };
-  plane(260, 260, new THREE.MeshLambertMaterial({ color: 0x1b201c }), 4, -0.02, 0);
+  const ground = groundTexture(); ground.repeat.set(260 / 7, 260 / 7);
+  plane(260, 260, new THREE.MeshLambertMaterial({ map: ground }), 4, -0.02, 0);
   plane(20, 20, new THREE.MeshLambertMaterial({ map: repeatTex('floorA', 12.5, 12.5) }), 0, 0, 0);
   plane(16, 16, new THREE.MeshLambertMaterial({ map: repeatTex('floorB', 10, 10), color: 0xbcbcbc }), 18, 0, 0);
   plane(20.4, 20.4, new THREE.MeshLambertMaterial({ map: repeatTex('ceil', 12.75, 12.75), color: 0xd8d0c0 }), 0, H, 0, true);
@@ -211,26 +213,8 @@ export function buildWorld(scene: THREE.Scene): World {
   prop('wheels', 12, 6.6, 0.8, 0.9); prop('wheels', 12.7, 6.9, 0.1, 0.9, false);
   prop('palletBroken', 17, 5.5, 2, 1.3, false); prop('trash1', 13, -6.8, 0, null, false);
 
-  // exterior street scene (decor only)
-  const tile = (key: ModelKey, x: number, z: number, ry: number) => { const o = instance(key); o.position.set(x, 0, z); o.rotation.y = ry; scene.add(o); };
-  for (let x = -36; x <= 28; x += 8) tile(x % 16 === 0 ? 'streetCrack' : 'street', x, -18, Math.PI / 2);
-  tile('street4', 36, -18, 0);
-  for (let z = -10; z <= 30; z += 8) tile('street', 36, z, 0);
-  const lamp = (x: number, z: number, ry: number, color = 0xffb565) => {
-    prop('streetLight', x, z, ry, null, false);
-    const l = new THREE.PointLight(color, 30, 20, 1.3);
-    l.position.set(x + Math.sin(ry) * 2.6, 6.1, z + Math.cos(ry) * 2.6); scene.add(l);
-  };
-  lamp(-12, -13.4, Math.PI); lamp(8, -13.4, Math.PI); lamp(26, -13.4, Math.PI); lamp(31.4, 6, -Math.PI / 2);
-  prop('pickup', 11, -20.5, Math.PI / 2 + 0.15, 5.2, false);
-  prop('truck', -26, -19, -Math.PI / 2, 7.5, false);
-  prop('sports', 39.5, 12, 0.1, 4.6, false);
-  prop('containerR', -20, 15, 0.3, null, false); prop('containerG', 9, 18.5, -0.05, null, false); prop('containerR', 15, 22, 1.4, null, false);
-  prop('barrierT', -14, -13.2, 0.1, null, false); prop('barrierT2', 4.5, -13.3, 0, null, false); prop('barrierP', 22, -13.2, 0.3, null, false);
-  prop('cone', 23.5, -14.2, 0, null, false); prop('cone', 14.5, -14, 0.6, null, false); prop('hydrant', -6, -13, 0, null, false);
-  prop('waterTower', -34, 26, 0, null, false); prop('sign', -16, -24, 0.2, null, false);
-  prop('trash1', -11, 6, 0, null, false); prop('trash2', -11.3, 6.8, 1, null, false); prop('trash1', 27, 4.2, 0, null, false);
-  prop('barrel', 11.5, 10.5, 0, null, false); prop('palletBroken', 17.5, 11, 0.5, 1.3, false);
+  // night street around the compound (decor only)
+  const exterior = buildExterior(scene, prop);
 
   // mystery box spot
   const chest = prop('chest', -5.5, -9.25, 0, 1.4);
@@ -298,6 +282,7 @@ export function buildWorld(scene: THREE.Scene): World {
       if (L.t <= 0) { const off = L.l.intensity > 0 && Math.random() < 0.5; L.l.intensity = off ? 0 : L.base; L.p.material = off ? panelOff : panelMat; L.t = off ? 0.05 + Math.random() * 0.15 : 0.5 + Math.random() * 6; }
     }
     (W.box.beam.material as THREE.MeshBasicMaterial).opacity = 0.1 + Math.sin(t * 2) * 0.04;
+    exterior.update(dt, t);
   };
   return W;
 }
