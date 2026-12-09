@@ -384,3 +384,49 @@ html.touch .edge{display:none}
 }
 .iphoneHint{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;padding:8px 14px;background:rgba(232,176,74,.12);border:1px solid rgba(232,176,74,.4);font-size:14px;color:rgba(242,239,230,.85);text-align:center}
 .iphoneHint b{color:#ffd27a}
+
+/* phones held sideways: title, tabs and links on the left, the content on the right, so the menu fits without scrolling */
+@media (orientation:landscape) and (max-height:500px){
+  .menu{width:min(940px,calc(100vw - 24px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));display:grid;
+    grid-template-columns:minmax(130px,.5fr) minmax(0,1.6fr);grid-template-rows:auto auto auto 1fr;align-items:start;gap:10px 22px;padding:10px 0}
+  .menu > *{grid-column:1;min-width:0}
+  .menu > .solo,.menu > .coop,.menu > .lobby,.menu > .loading{grid-column:2;grid-row:1 / span 5;align-self:center}
+  .brand{text-align:left}
+  .brand h1{font-size:40px}
+  .tabs{justify-self:start;flex-direction:column;align-self:start;width:100%}
+  .tabs button{justify-content:flex-start;white-space:nowrap;padding:4px 12px}
+  .tabs button small{font-size:11px}
+  .menuFoot{align-items:flex-start;gap:8px}
+  .footLinks{flex-direction:column;align-items:flex-start;gap:4px}
+  .controls{grid-template-columns:1fr;padding:8px 10px;gap:4px}
+  .controls div{font-size:12px}
+  .iphoneHint{font-size:12px;padding:6px 8px;gap:4px;text-align:left;justify-content:flex-start}
+  .solo{gap:8px}
+  .mapList{max-height:72px}
+  .modeCard{padding:8px 12px}
+  .modeCard ul{gap:1px;font-size:12px}
+  .modeName{font-size:22px}
+  .coop{gap:8px}
+  .field{flex-direction:row;align-items:center;gap:10px;width:100%}
+  .field input{padding:4px 10px;font-size:16px;flex:1}
+  .coopCols{gap:10px}
+  .coopCols section{padding:8px;gap:6px}
+  .modePick{grid-template-columns:1fr;gap:4px}
+  .modePick button{flex-direction:row;align-items:baseline;gap:8px;padding:3px 10px;font-size:16px;white-space:nowrap}
+  .modePick button small{font-size:12px}
+  .coop h3,.field span{font-size:13px}
+  .coop .mapList{max-height:50px}
+  .coopCols .btn.solid{padding:4px 12px;font-size:16px}
+  .joinRow .btn{padding:4px 14px;font-size:16px}
+  .codeInput{font-size:20px;padding:4px 0 4px .4em}
+  .coopCols .hint{font-size:12px}
+  .lobby{padding:10px;gap:8px}
+  .slots li{padding:4px 10px;font-size:15px}
+  .roomCode b{font-size:40px}
+}
+@media (orientation:landscape) and (max-height:310px){
+  .menu{padding:4px 0;row-gap:6px}
+  .coop{gap:5px}
+  .coopCols section{gap:4px;padding:6px 8px}
+  .brand h1{font-size:34px}
+}
