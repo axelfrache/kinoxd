@@ -621,8 +621,8 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
           }} />)}
           {field('File id', <input value={map.id} maxLength={40} onChange={e => edit(m => { m.id = e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''); })} />)}
           {field('Author', <input value={map.author ?? ''} maxLength={LIMITS.nameLen} onChange={e => edit(m => { m.author = e.target.value; })} />)}
-          {field('Outside', <select value={map.exterior ?? 'none'} onChange={e => edit(m => { m.exterior = e.target.value as 'street' | 'none'; })}>
-            <option value="none">Open ground</option><option value="street">Night street (made for Bunker)</option></select>)}
+          {field('Outside', <select value={map.exterior ?? 'none'} onChange={e => edit(m => { m.exterior = e.target.value as NonNullable<MapData['exterior']>; })}>
+            <option value="none">Open ground</option><option value="street">Night street (made for Bunker)</option><option value="grounds">Estate grounds (wall, trees, graves)</option></select>)}
         </section>
 
         {selRoom && <section>

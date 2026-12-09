@@ -47,6 +47,8 @@ export interface Zombie {
   navRoom?: Room | null; stairUp?: boolean;
   vel?: THREE.Vector3 | null; spin?: number; how?: KillOpts; burnT?: number;
   outlines: THREE.Object3D[]; animAcc: number;
+  /** Dog deaths: side it falls onto (±1) and how far the body has been lifted off the floor so far. */
+  roll?: number; lift?: number;
 }
 
 export class Zombies {
@@ -157,6 +159,7 @@ export class Zombies {
     if (z.dead) return;
     z.dead = true; z.deadT = 0; z.flash = 0; z.headshot = isHead;
     if (isHead && z.headBone) z.headBone.scale.setScalar(0.01);
+    if (z.ty.dog) { z.roll = Math.random() < 0.5 ? -1 : 1; z.lift = 0; }
     this.hitMeshes = this.hitMeshes.filter(m => m.userData.zombie !== z);
     this.play(z, 'death', 0.1);
     if (z.state === 'climb') z.root.position.y = 0;
@@ -180,6 +183,13 @@ export class Zombies {
       const g = this.world.groundAt(p.x, p.z, p.y);
       if (p.y <= g) { p.y = g; z.vel = null; z.root.rotation.x = 0; }
       return true;
+    }
+    if (z.roll) {
+      // the dog's Death clip lost its root motion in the conversion (it thrashes standing up): drop it onto its side
+      const k = Math.min(1, Math.max(0, (z.deadT - 0.1) / 0.45)), e = k < 1 ? 1 - (1 - k) ** 3 : 1;
+      const bounce = k >= 1 ? Math.max(0, Math.sin(Math.min(1, (z.deadT - 0.55) / 0.25) * Math.PI)) * 0.06 : 0;
+      z.root.rotation.z = z.roll * (e * 1.4 - bounce);
+      const lift = e * 0.04; p.y += lift - z.lift!; z.lift = lift;
     }
     if (z.how && z.how.shock && z.deadT < 1.2) z.obj.rotation.z = Math.sin(z.deadT * 60) * 0.06;
     if (z.deadT > 2.2) p.y -= dt * 0.6;

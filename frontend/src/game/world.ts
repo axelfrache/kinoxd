@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { A, instance, INK, type ModelKey, type TexKey } from './assets';
 import type { WeaponDef } from './weapons';
 import { buildExterior, groundTexture } from './exterior';
+import { buildGrounds } from './grounds';
 import type { PerkDef } from './perks';
 export type { PerkDef };
 import { FACING_VEC, facingYaw, floorOf, STAIRS, type MapData, type Theme, type Vec2 } from '../maps/format';
@@ -148,11 +149,13 @@ export interface World {
 }
 
 /** Look of each room theme: wall texture (and tint), floor, ceiling tint, light colour. */
-const THEME_LOOK: Record<Theme, { wall: TexKey; wallTint?: number; floor: TexKey; floorTint?: number; ceil: number; light: number; intensity: number }> = {
+const THEME_LOOK: Record<Theme, { wall: TexKey; wallTint?: number; floor: TexKey; floorTint?: number; ceil: number; ceilTex?: TexKey; door?: TexKey; trim?: TexKey; rail?: number; light: number; intensity: number }> = {
   bunker: { wall: 'wallA', floor: 'floorA', ceil: 0xd8d0c0, light: 0xffe0b0, intensity: 16 },
   warehouse: { wall: 'wallB', floor: 'floorB', floorTint: 0xbcbcbc, ceil: 0xa8b0b8, light: 0xdce6ff, intensity: 15 },
   office: { wall: 'wallA2', floor: 'floorA', floorTint: 0xc8c0b0, ceil: 0xe0dccf, light: 0xfff0d8, intensity: 15 },
   concrete: { wall: 'wallOut', wallTint: 0x9a9a9a, floor: 'floorB', floorTint: 0x8a8a8a, ceil: 0x9a9a9a, light: 0xe8eeff, intensity: 14 },
+  manor: { wall: 'wallManor', floor: 'floorManor', ceil: 0xffffff, ceilTex: 'ceilManor', door: 'doorWood', trim: 'wallStone', rail: 0x3a2416, light: 0xffc98a, intensity: 14 },
+  stone: { wall: 'wallStone', floor: 'floorStone', ceil: 0xffffff, ceilTex: 'ceilManor', door: 'doorWood', trim: 'wallStone', rail: 0x3a2416, light: 0xffd2a0, intensity: 15 },
 };
 
 /**
@@ -192,6 +195,8 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
     if (!wallMats.has(th)) wallMats.set(th, new THREE.MeshLambertMaterial({ map: A.tex[L.wall], color: L.wallTint ?? 0xffffff }));
     return wallMats.get(th)!;
   };
+  /** Door leaf between two rooms: the first themed one wins (a manor door on the hall side of a bunker door looks wrong). */
+  const doorTex = (a: string, b: string): TexKey => THEME_LOOK[theme.get(a)!]?.door ?? THEME_LOOK[theme.get(b)!]?.door ?? 'door';
   /** Floor everything built next stands on (walls, props, machines). */
   let base = 0;
   const col = (x1: number, z1: number, x2: number, z2: number, type = 'wall', ref: unknown = null, y0 = base, y1 = base + H): Collider => {
@@ -248,7 +253,7 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
       } else {
         wallBox(...r, base + 2.6, base + H, mats);
         const mesh = new THREE.Group();
-        const dm = new THREE.MeshLambertMaterial({ map: repeatTex('door', 2, 1) });
+        const dm = new THREE.MeshLambertMaterial({ map: repeatTex(doorTex(g.minus!, g.plus!), 2, 1) });
         const panel = outlined(new THREE.BoxGeometry(alongX ? w : 0.2, 2.6, alongX ? 0.2 : w), [top, top, top, top, top, top].map((m, i) => (alongX ? i >= 4 : i <= 1) ? dm : m));
         panel.position.y = 1.3; mesh.add(panel);
         mesh.position.copy(center); scene.add(mesh); W.solids.push(panel);
@@ -272,7 +277,7 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
   const cx = bx.length ? (Math.min(...bx.map(r => r[0])) + Math.max(...bx.map(r => r[2]))) / 2 : 0;
   const cz = bx.length ? (Math.min(...bx.map(r => r[1])) + Math.max(...bx.map(r => r[3]))) / 2 : 0;
   const ground = groundTexture(); ground.repeat.set(260 / 7, 260 / 7);
-  plane(260, 260, new THREE.MeshLambertMaterial({ map: ground }), map.exterior === 'street' ? 4 : cx, -0.02, map.exterior === 'street' ? 0 : cz);
+  plane(260, 260, new THREE.MeshLambertMaterial({ map: ground, color: map.exterior === 'grounds' ? 0x8a9a74 : 0xffffff }), map.exterior === 'street' ? 4 : cx, -0.02, map.exterior === 'street' ? 0 : cz);
   const panelMat = new THREE.MeshBasicMaterial({ map: A.tex.ceilLight });
   const panelOff = new THREE.MeshLambertMaterial({ map: A.tex.ceilLight, color: 0x555555 });
   const ceilLight = (x: number, z: number, y: number, color: number, intensity: number) => {
@@ -319,9 +324,9 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
       stop.position.y = y; scene.add(stop); W.solids.push(stop);
       // the underside shows only where no room below has its own ceiling (an overhang): never both at the same height
       const below = map.rooms.filter(b => floorOf(b) === f - 1).map(b => [b.rect[0] - T / 2, b.rect[1] - T / 2, b.rect[2] + T / 2, b.rect[3] + T / 2] as R4);
-      slab(r.rect, [...holesIn(f - 1), ...below], y, new THREE.MeshLambertMaterial({ map: repeatTex('ceil', 1 / 1.6, 1 / 1.6), color: L.ceil }), true);
+      slab(r.rect, [...holesIn(f - 1), ...below], y, new THREE.MeshLambertMaterial({ map: repeatTex(L.ceilTex ?? 'ceil', 1 / 1.6, 1 / 1.6), color: L.ceil }), true);
     }
-    slab([x1 - T / 2, z1 - T / 2, x2 + T / 2, z2 + T / 2], holesIn(f), y + H, new THREE.MeshLambertMaterial({ map: repeatTex('ceil', 1 / 1.6, 1 / 1.6), color: L.ceil }), true);
+    slab([x1 - T / 2, z1 - T / 2, x2 + T / 2, z2 + T / 2], holesIn(f), y + H, new THREE.MeshLambertMaterial({ map: repeatTex(L.ceilTex ?? 'ceil', 1 / 1.6, 1 / 1.6), color: L.ceil }), true);
     for (const [x, z] of roomLights(r)) {
       // no lamp over a stairwell or a void (there is no ceiling there)
       if (flights.some(g => g.floor === f && insideRect(g.rect, x, z, 0.8)) || voids.some(v => v.floor === f + 1 && insideRect(v.rect, x, z, 0.8))) continue;
@@ -347,7 +352,7 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
   for (const o of map.objects) if (o.kind === 'prop') prop(o.model as ModelKey, o.at[0], o.at[1], o.rot ?? 0, o.size ?? null, o.collide ?? true, floorY(floorOf(o)) + (o.y ?? 0));
 
   // night street around the compound (decor only)
-  const exterior = map.exterior === 'street' ? buildExterior(scene, prop) : { update() {} };
+  const exterior = map.exterior === 'street' ? buildExterior(scene, prop) : map.exterior === 'grounds' ? buildGrounds(scene, map, W.windows) : { update() {} };
 
   // mystery box spot (a map always has one: the validator makes sure of it)
   const bo = map.objects.find(o => o.kind === 'box') ?? { kind: 'box' as const, at: [0, 0] as Vec2, facing: 'S' as const };
@@ -434,8 +439,9 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
   /** The edge of a void: a slab edge under the floor, and a railing on the sides away from the room's walls (unless players may drop). */
   function buildVoid(v: ReturnType<typeof mapVoids>[number]) {
     const y = floorY(v.floor), [x1, z1, x2, z2] = v.rect, rr = v.room.rect, t = 0.08;
+    const look = THEME_LOOK[v.room.theme];
     const edgeMat = new THREE.MeshLambertMaterial({ color: 0x5a544c });
-    const railMat = new THREE.MeshLambertMaterial({ color: 0x2b2b2b });
+    const railMat = new THREE.MeshLambertMaterial({ color: look.rail ?? 0x2b2b2b });
     const add = (ax: number, az: number, bx: number, bz: number, ya: number, yb: number, mat: THREE.Material) => {
       const m = outlined(new THREE.BoxGeometry(Math.max(t, bx - ax), yb - ya, Math.max(t, bz - az)), mat);
       m.position.set((ax + bx) / 2, (ya + yb) / 2, (az + bz) / 2); scene.add(m); return m;
@@ -465,8 +471,8 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
     const y0 = floorY(g.floor), [dx, dz] = g.dir, L = STAIRS.length, Wd = STAIRS.width, steps = 16;
     const look = THEME_LOOK[lower.theme];
     const stepMat = new THREE.MeshLambertMaterial({ map: repeatTex(look.floor, 0.6, 0.6), color: look.floorTint ?? 0xffffff });
-    const sideMat2 = new THREE.MeshLambertMaterial({ map: A.tex.wallOut, color: 0x9a9a9a });
-    const railMat = new THREE.MeshLambertMaterial({ color: 0x2b2b2b });
+    const sideMat2 = new THREE.MeshLambertMaterial({ map: A.tex[look.trim ?? 'wallOut'], color: look.trim ? 0xc0c0c0 : 0x9a9a9a });
+    const railMat = new THREE.MeshLambertMaterial({ color: look.rail ?? 0x2b2b2b });
     const at = (k: number, side: number, y: number) => new THREE.Vector3(o.at[0] + dx * k - dz * side, y, o.at[1] + dz * k + dx * side);
     const blockAt = (k0: number, k1: number, s0: number, s1: number, ya: number, yb: number, mat: THREE.Material, solid = true) => {
       const a = at(k0, s0, ya), b = at(k1, s1, yb);
@@ -498,7 +504,7 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
     // gate at the foot: a door (bought like the others) linking the two rooms; free stairs are an open one
     const cost = o.cost ?? 0, center = new THREE.Vector3(g.low[0], y0, g.low[1]);
     const mesh = new THREE.Group(); mesh.position.copy(center); scene.add(mesh);
-    const panel = outlined(new THREE.BoxGeometry(dx ? 0.2 : Wd, 2.6, dx ? Wd : 0.2), new THREE.MeshLambertMaterial({ map: repeatTex('door', 2, 1) }));
+    const panel = outlined(new THREE.BoxGeometry(dx ? 0.2 : Wd, 2.6, dx ? Wd : 0.2), new THREE.MeshLambertMaterial({ map: repeatTex(doorTex(lower.id, upper.id), 2, 1) }));
     panel.position.y = 1.3; mesh.add(panel);
     const a = at(-L / 2 - 0.15, -Wd / 2, 0), b = at(-L / 2 + 0.05, Wd / 2, 0);
     const door: Door = { mesh, panel, center, cost, open: false, a: lower.id, b: upper.id, side: { [lower.id]: foot, [upper.id]: head }, stairs: s,

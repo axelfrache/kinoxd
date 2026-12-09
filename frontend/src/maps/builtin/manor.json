@@ -4,15 +4,15 @@
  "id": "manor",
  "name": "Manor",
  "author": "Kinoxd",
- "exterior": "none",
+ "exterior": "grounds",
  "rooms": [
-  { "id": "H", "name": "Great hall", "rect": [-10, -8, 10, 8], "theme": "concrete", "start": true, "lights": [[-8, 5], [8, 5], [0, -7]] },
-  { "id": "G", "name": "West gallery", "rect": [-22, -8, -10, 8], "theme": "office" },
-  { "id": "L", "name": "Library", "rect": [10, -8, 22, 8], "theme": "office" },
-  { "id": "K", "name": "Kitchens", "rect": [10, 8, 22, 16], "theme": "warehouse" },
-  { "id": "M", "name": "Mezzanine", "rect": [-10, -8, 10, 8], "theme": "concrete", "floor": 1, "voids": [{ "rect": [-5, -3, 5, 8] }] },
-  { "id": "C", "name": "Chamber", "rect": [10, -8, 22, 0], "theme": "office", "floor": 1 },
-  { "id": "T", "name": "Tower", "rect": [-4, -8, 5, -3], "theme": "concrete", "floor": 2 }
+  { "id": "H", "name": "Great hall", "rect": [-10, -8, 10, 8], "theme": "stone", "start": true, "lights": [[-8, 5], [8, 5], [0, -7]] },
+  { "id": "G", "name": "West gallery", "rect": [-22, -8, -10, 8], "theme": "manor" },
+  { "id": "L", "name": "Library", "rect": [10, -8, 22, 8], "theme": "manor" },
+  { "id": "K", "name": "Kitchens", "rect": [10, 8, 22, 16], "theme": "stone" },
+  { "id": "M", "name": "Mezzanine", "rect": [-10, -8, 10, 8], "theme": "stone", "floor": 1, "voids": [{ "rect": [-5, -3, 5, 8] }] },
+  { "id": "C", "name": "Chamber", "rect": [10, -8, 22, 0], "theme": "manor", "floor": 1 },
+  { "id": "T", "name": "Tower", "rect": [-4, -8, 5, -3], "theme": "stone", "floor": 2 }
  ],
  "openings": [
   { "type": "window", "at": [-5, 8], "width": 2 },
@@ -57,7 +57,7 @@
   { "kind": "prop", "model": "barrel", "at": [19.4, 9.2] },
   { "kind": "prop", "model": "crate", "at": [11.2, 9.5] },
   { "kind": "prop", "model": "pallet", "at": [12, 13.5] },
-  { "kind": "prop", "model": "cinder", "at": [9, 7] },
+  { "kind": "prop", "model": "barrel", "at": [9, 7] },
   { "kind": "prop", "model": "blood1", "at": [-2, -2], "collide": false },
   { "kind": "prop", "model": "blood2", "at": [17, 3], "collide": false },
   { "kind": "prop", "model": "couch", "at": [8.5, 4], "rot": 1.571, "floor": 1 },
