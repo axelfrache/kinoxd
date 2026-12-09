@@ -13,6 +13,42 @@ export function outlined(geo: THREE.BufferGeometry, mat: THREE.Material | THREE.
   m.add(new THREE.LineSegments(e, lineMat));
   return m;
 }
+const PERK_H = 2.3;
+/**
+ * A perk machine: the vending model with its gold body repainted in the perk's colour and its cyan glass and
+ * screen lit in the perk's glow. The texture is a flat palette, so the hue alone tells the parts apart.
+ */
+function vendingMachine(p: PerkDef) {
+  const m = instance('vending');
+  const tint = new THREE.Color(p.color), glow = new THREE.Color(p.glow), mats = new Map<THREE.Material, THREE.Material>();
+  m.traverse(o => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || mesh.userData.outline) return;
+    const src = mesh.material as THREE.MeshLambertMaterial;
+    if (!src.map) return;
+    let mat = mats.get(src);
+    if (!mat) {
+      const c = src.clone();
+      c.onBeforeCompile = sh => {
+        sh.uniforms.uTint = { value: tint }; sh.uniforms.uGlow = { value: glow };
+        sh.fragmentShader = 'uniform vec3 uTint;\nuniform vec3 uGlow;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+  {
+    vec3 t = diffuseColor.rgb;
+    float lum = dot(t, vec3(0.2126, 0.7152, 0.0722));
+    float gold = smoothstep(0.2, 0.4, t.r - t.b), cyan = smoothstep(0.2, 0.35, t.b - t.r);
+    diffuseColor.rgb = mix(t, uTint * (lum / 0.43) * 1.4, gold);
+    diffuseColor.rgb = mix(diffuseColor.rgb, uGlow * 0.35, cyan);
+    totalEmissiveRadiance += uGlow * cyan * 0.9;
+  }`);
+      };
+      c.customProgramCacheKey = () => 'perkVending';
+      mats.set(src, mat = c);
+    }
+    mesh.material = mat;
+  });
+  return m;
+}
+
 export function box(w: number, h: number, d: number, color: THREE.ColorRepresentation) {
   return outlined(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
 }
@@ -237,14 +273,26 @@ export function buildWorld(scene: THREE.Scene): World {
 
   W.addPerk = (p, x, z) => {
     const g = new THREE.Group(); g.position.set(x, 0, z);
-    const body = box(1.1, 2.2, 0.8, p.color); body.position.y = 1.1; g.add(body);
-    const top = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.3, 0.84), new THREE.MeshBasicMaterial({ color: p.glow }));
-    top.position.y = 2.05; g.add(top);
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.84), new THREE.MeshBasicMaterial({ color: p.glow }));
-    panel.position.y = 1.3; g.add(panel);
-    const l = new THREE.PointLight(p.glow, 6, 5, 1.5); l.position.set(0, 1.6, 0); g.add(l);
+    // back against the nearest wall, front (the model's +Z) toward the room
+    scene.updateMatrixWorld(); // nothing has been rendered yet: the walls' world matrices are still unset
+    const ray = new THREE.Raycaster(), from = new THREE.Vector3(x, 1, z), walls = W.solids.filter(o => !W.perks.some(pk => pk.body === o));
+    let face = new THREE.Vector3(0, 0, 1), best = Infinity;
+    for (const d of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      ray.set(from, new THREE.Vector3(d[0], 0, d[1])); ray.far = 4;
+      const h = ray.intersectObjects(walls, false)[0];
+      if (h && h.distance < best) { best = h.distance; face = new THREE.Vector3(-d[0], 0, -d[1]); }
+    }
+    const holder = new THREE.Group(); holder.rotation.y = Math.atan2(face.x, face.z); g.add(holder);
+    const m = vendingMachine(p);
+    const b = new THREE.Box3().setFromObject(m), s = new THREE.Vector3(), c = new THREE.Vector3(); b.getSize(s);
+    m.scale.multiplyScalar(PERK_H / s.y); b.setFromObject(m); b.getCenter(c); b.getSize(s);
+    m.position.set(-c.x, -b.min.y, -c.z); holder.add(m);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(s.x, s.y, s.z), new THREE.MeshBasicMaterial({ visible: false }));
+    body.position.y = s.y / 2; holder.add(body);
+    const l = new THREE.PointLight(p.glow, 6, 5, 1.5); l.position.set(0, 1.6, s.z / 2 + 0.4); holder.add(l);
     scene.add(g); W.solids.push(body);
-    const collider = col(x - 0.55, z - 0.4, x + 0.55, z + 0.4);
+    const hw = (face.x ? s.z : s.x) / 2, hd = (face.x ? s.x : s.z) / 2;
+    const collider = col(x - hw, z - hd, x + hw, z + hd);
     const pk = { ...p, pos: new THREE.Vector3(x, 0, z), group: g, light: l, body, collider };
     W.perks.push(pk); return pk;
   };
