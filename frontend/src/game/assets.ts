@@ -31,6 +31,8 @@ const MODELS = {
   streetTurn: 'Environment/glTF/Street_Turn.gltf', streetCrack2: 'Environment/glTF/Street_Straight_Crack2.gltf',
   trafficLight: 'Environment/glTF/TrafficLight_1.gltf', cone2: 'Environment/glTF/TrafficCone_2.gltf',
   wheel: 'Environment/glTF/Wheel.gltf', crate: 'Environment/glTF/Chest.gltf',
+  // Pack-a-Punch machine, assembled from Quaternius' Sci-Fi Essentials Kit (CC0)
+  papCrate: 'SciFi/Prop_Crate.gltf', papChest: 'SciFi/Prop_Chest.gltf', papBarrel: 'SciFi/Prop_Barrel2_Closed.gltf', papTube: 'SciFi/Prop_HealthPack_Tube.gltf',
   // perk machines: "Vending Machine" by J-Toastie (CC-BY, Poly Pizza)
   vending: 'Environment/glTF/VendingMachine.glb',
   truckA: 'Vehicles/glTF/Vehicle_Truck_Armored.gltf', pickupA: 'Vehicles/glTF/Vehicle_Pickup_Armored.gltf', sportsCar: 'Vehicles/glTF/Vehicle_Sports.gltf',

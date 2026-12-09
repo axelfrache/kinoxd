@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { box, outlined, type World, type GameWindow } from './world';
+import { A, instance, type ModelKey } from './assets';
 import type { Zombies, Zombie, KillOpts } from './zombies';
 import type { Player } from './player';
 import type { Sfx } from './audio';
@@ -206,23 +207,54 @@ export function buildTraps(scene: THREE.Scene, world: World) {
 }
 export type Traps = ReturnType<typeof buildTraps>;
 
+/**
+ * The Pack-a-Punch machine, assembled from Sci-Fi Essentials Kit props: a grilled crate as the base, the kit's
+ * animated chest on top as the chamber (it opens to take the weapon), two barrels topped with glowing tubes.
+ * Local +Z is the front. `slotLocal` = where the weapon floats above the open chest, `insideLocal` = in the chest.
+ */
 export function buildPap(scene: THREE.Scene, world: World, x: number, z: number, ry: number) {
   const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry;
-  const base = box(1.25, 0.8, 1.0, 0x231d33); base.position.y = 0.4; g.add(base);
-  const body = box(1.1, 1.1, 0.9, 0x4b2f7a); body.position.y = 1.35; g.add(body);
-  const roof = box(1.3, 0.22, 1.05, 0x231d33); roof.position.y = 2.0; g.add(roof);
-  const crown = box(0.5, 0.25, 0.5, 0xe8b04a); crown.position.y = 2.24; g.add(crown);
-  const slot = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.14, 0.04), new THREE.MeshBasicMaterial({ color: 0x07060b })); slot.position.set(0, 1.25, 0.46); g.add(slot);
+  const fit = (key: ModelKey, scale: number) => {
+    const o = instance(key); o.scale.multiplyScalar(scale); g.add(o);
+    const b = new THREE.Box3().setFromObject(o); return { o, b };
+  };
+  const crate = fit('papCrate', 0.72);                                     // 1.13 × 1.08 × 1.08
+  const top = crate.b.max.y;
+  const chest = fit('papChest', 0.68);                                     // 1.25 × 0.64 × 0.67, pivot off-centre in Z
+  chest.o.position.set(0, top - chest.b.min.y, -(chest.b.min.z + chest.b.max.z) / 2);
   const glowMat = new THREE.MeshBasicMaterial({ color: 0xc58aff });
-  const panel = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.16, 0.03), glowMat); panel.position.set(0, 1.72, 0.46); g.add(panel);
-  for (const sx of [-0.62, 0.62]) {
-    const roll = outlined(new THREE.CylinderGeometry(0.12, 0.12, 0.85, 8), new THREE.MeshLambertMaterial({ color: 0x8c8f96 }));
-    roll.rotation.x = Math.PI / 2; roll.position.set(sx, 1.0, 0); g.add(roll);
+  for (const sx of [-1, 1]) {
+    const barrel = fit('papBarrel', 1.0);
+    barrel.o.position.x = sx * (crate.b.max.x + (barrel.b.max.x - barrel.b.min.x) / 2 + 0.03);
+    const tube = fit('papTube', 1.7);
+    tube.o.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !m.userData.outline) m.material = glowMat; }); // the liquid glows in the machine's colour
+    tube.o.position.set(barrel.o.position.x, barrel.b.max.y - tube.b.min.y, 0);
   }
-  const tray = box(0.9, 0.05, 0.35, 0x3a3f46); tray.position.set(0, 1.15, 0.6); g.add(tray);
-  const light = new THREE.PointLight(0xb070ff, 6, 6, 1.5); light.position.set(0, 1.6, 0.9); g.add(light);
-  scene.add(g); world.solids.push(body, base);
-  addCol(world, base);
-  return { g, pos: new THREE.Vector3(x, 0, z), light, glowMat, slotLocal: new THREE.Vector3(0, 1.32, 0.55) };
+  // glowing strip across the front of the base
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.02), glowMat); panel.position.set(0, top * 0.82, crate.b.max.z + 0.012); g.add(panel);
+  const light = new THREE.PointLight(0xb070ff, 6, 6, 1.5); light.position.set(0, top + 0.9, 0.9); g.add(light);
+
+  // chest lid: Open / Close clips, held on their last frame
+  const mixer = new THREE.AnimationMixer(chest.o), clips = A.models.papChest?.clips ?? [];
+  const act = (n: string) => { const c = clips.find(c => c.name === n); if (!c) return null; const a = mixer.clipAction(c); a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; return a; };
+  const open = act('Open'), close = act('Close');
+  close?.play(); mixer.setTime(10); // start closed
+  let isOpen = false;
+  const setOpen = (v: boolean) => {
+    if (v === isOpen) return; isOpen = v;
+    const a = v ? open : close, b = v ? close : open;
+    b?.stop(); a?.reset().play();
+  };
+
+  // collisions and bullets: one box over the whole machine
+  const w = 2 * (crate.b.max.x + 0.6), h = top + 0.64;
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(w, h, 1.1), new THREE.MeshBasicMaterial({ visible: false }));
+  hull.position.y = h / 2; g.add(hull);
+  scene.add(g); world.solids.push(hull);
+  addCol(world, hull);
+  return {
+    g, pos: new THREE.Vector3(x, 0, z), light, glowMat, setOpen, update: (dt: number) => mixer.update(dt),
+    slotLocal: new THREE.Vector3(0, top + 0.68, 0.12), insideLocal: new THREE.Vector3(0, top + 0.08, 0.05),
+  };
 }
 export type Pap = ReturnType<typeof buildPap>;

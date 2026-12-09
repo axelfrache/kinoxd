@@ -716,7 +716,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     } else if (it.kind === 'pap') {
       const P = G.pap, w = curW();
       if (P.state === 'ready') {
-        P.w!.inMachine = false; clearPapModel(); P.state = 'idle';
+        P.w!.inMachine = false; clearPapModel(); P.state = 'idle'; papM.setOpen(false);
         const idx = G.inv.indexOf(P.w!); P.w = null; sfx.buy();
         if (idx >= 0) equip(idx);
       } else if (P.state === 'idle' && w && !w.inMachine && w.lvl < 3 && spend(PAP_COST[w.lvl])) {
@@ -769,12 +769,14 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   function clearPapModel() { if (G.pap.model) { papM.g.remove(G.pap.model); G.pap.model = null; } }
   function showPapModel(def: WeaponDef) {
     clearPapModel();
-    const m = gunModel(def); m.scale.setScalar(1.2);
-    const g = new THREE.Group(); g.add(m); m.rotation.y = Math.PI / 2; m.position.x = -0.35;
+    const m = gunModel(def); m.scale.setScalar(1.5);
+    const g = new THREE.Group(); g.add(m); m.rotation.y = Math.PI / 2;
+    const c = new THREE.Box3().setFromObject(g).getCenter(new THREE.Vector3()); m.position.sub(c); // centred over the chest
     g.position.copy(papM.slotLocal); papM.g.add(g); G.pap.model = g;
   }
   function updatePap(dt: number) {
     const P = G.pap;
+    papM.update(dt);
     papM.light.intensity = P.state === 'working' ? 8 + Math.sin(G.time * 25) * 5 : 6;
     papM.glowMat.color.setHSL(0.72 + ((G.time * (P.state === 'working' ? 1.2 : 0.1)) % 1) * 0.25, 0.9, 0.68);
     if (P.state === 'working') {
@@ -784,7 +786,10 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
         P.upgraded = true; const w = P.w!; w.lvl++; w.def = papDef(w.base, w.lvl); w.mag = w.def.mag; w.reserve = w.def.reserve;
         showPapModel(w.def);
       }
-      if (P.model) P.model.position.z = papM.slotLocal.z - 0.5 * (k > 0.5 ? (1 - k) * 2 : k * 2);
+      // the chest opens, the weapon sinks in, the lid closes over it while it is upgraded, then it rises back out
+      papM.setOpen(P.t > 2.9 || P.t < 0.7);
+      const sink = THREE.MathUtils.smoothstep(Math.min(3.6 - P.t, P.t), 0, 0.6);
+      if (P.model) P.model.position.lerpVectors(papM.slotLocal, papM.insideLocal, sink);
       if (P.t <= 0) { P.state = 'ready'; P.upgraded = false; sfx.powerup(); }
     } else if (P.state === 'ready' && P.model) {
       P.model.position.y = papM.slotLocal.y + Math.sin(G.time * 3) * 0.02;
