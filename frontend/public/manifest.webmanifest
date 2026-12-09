@@ -1,0 +1,11 @@
+{
+  "name": "Kinoxd",
+  "short_name": "Kinoxd",
+  "description": "Hold the line against the horde, alone or with friends.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b0e15",
+  "theme_color": "#0b0e15"
+}

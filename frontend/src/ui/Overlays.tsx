@@ -50,6 +50,12 @@ const CONTROLS: [string, string][] = [
   ['V', 'Knife'], ['G', 'Grenade'], ['F', 'Buy · hold to barricade · revive'], ['Esc', 'Pause'],
 ];
 
+const TOUCH_CONTROLS: [string, string][] = [
+  ['Left thumb', 'Move · push past the ring to sprint'], ['Right thumb', 'Look around'], ['Fire button', 'Shoot · drag it to aim while shooting'],
+  ['Aim', 'Aim down sights (tap again to stop)'], ['Crouch', 'Crouch · slide while sprinting'], ['USE', 'Buy · hold to rebuild or revive'],
+  ['Auto-fire', 'On by default: shoots when the crosshair is on a zombie (pause menu)'],
+];
+
 function ModeCard({ mode, onPlay }: { mode: GameMode; onPlay: () => void }) {
   const m = MODES[mode];
   const facts = mode === 'hell'
@@ -139,10 +145,11 @@ function Lobby({ lobby, actions, config }: { lobby: LobbyState; actions: LobbyAc
   );
 }
 
-export function StartScreen({ hud, lobby, actions, maps, play: playMap }: P & { lobby: LobbyState; actions: LobbyActions; maps: MapPicker; play(mode: GameMode): void }) {
+export function StartScreen({ hud, game, lobby, actions, maps, play: playMap }: P & { lobby: LobbyState; actions: LobbyActions; maps: MapPicker; play(mode: GameMode): void }) {
   const hidden = useHud(hud, s => s.startHidden), cta = useHud(hud, s => s.cta), ready = useHud(hud, s => s.ready);
   const [tab, setTab] = useState<'solo' | 'coop'>('solo');
   const [showKeys, setShowKeys] = useState(false);
+  const touch = useHud(hud, s => s.touch);
   const play = (mode: GameMode) => { if (ready && maps.selected) playMap(mode); };
   const inLobby = lobby.status === 'lobby' || lobby.status === 'started';
   return (
@@ -170,17 +177,38 @@ export function StartScreen({ hud, lobby, actions, maps, play: playMap }: P & { 
         </>}
 
         <footer className="menuFoot">
-          <button className="linkBtn" onClick={() => setShowKeys(v => !v)}>{showKeys ? 'Hide controls' : 'Show controls'}</button>
-          {showKeys && <div className="controls">{CONTROLS.map(([k, v]) => <div key={k}><kbd>{k}</kbd><span>{v}</span></div>)}</div>}
+          <div className="footLinks">
+            <button className="linkBtn" onClick={() => setShowKeys(v => !v)}>{showKeys ? 'Hide controls' : 'Show controls'}</button>
+            <button className="linkBtn" onClick={() => game()?.touch.setSettings({ enabled: !touch })}>{touch ? 'Touch controls: on' : 'Touch controls: off'}</button>
+          </div>
+          {showKeys && (touch
+            ? <div className="controls">{TOUCH_CONTROLS.map(([k, v]) => <div key={k}><kbd>{k}</kbd><span>{v}</span></div>)}</div>
+            : <div className="controls">{CONTROLS.map(([k, v]) => <div key={k}><kbd>{k}</kbd><span>{v}</span></div>)}</div>)}
         </footer>
       </div>
     </div>
   );
 }
 
+function TouchSettings({ hud, game }: P) {
+  const touch = useHud(hud, s => s.touch), autoFire = useHud(hud, s => s.autoFire), look = useHud(hud, s => s.touchLook);
+  const set = game()?.touch.setSettings;
+  return (
+    <div className="touchSettings">
+      <label className="toggle"><input type="checkbox" checked={touch} onChange={e => set?.({ enabled: e.target.checked })} />TOUCH CONTROLS</label>
+      {touch && <>
+        <label className="toggle"><input type="checkbox" checked={autoFire} onChange={e => set?.({ autoFire: e.target.checked })} /><span>AUTO-FIRE<small>shoots when the crosshair is on a zombie</small></span></label>
+        <label className="sensLabel">LOOK SPEED <span>{look.toFixed(1)}</span>
+          <input type="range" min="0.2" max="3" step="0.1" value={look} onChange={e => set?.({ look: +e.target.value })} />
+        </label>
+      </>}
+    </div>
+  );
+}
+
 export function PauseMenu({ hud, game }: P) {
   const paused = useHud(hud, s => s.paused), stats = useHud(hud, s => s.pauseStats);
-  const fsLabel = useHud(hud, s => s.fsLabel), sens = useHud(hud, s => s.sens);
+  const fsLabel = useHud(hud, s => s.fsLabel), sens = useHud(hud, s => s.sens), touch = useHud(hud, s => s.touch);
   return (
     <div id="pause" className={'overlay' + (paused ? '' : ' hidden')} onClick={e => e.stopPropagation()}>
       <div className="card">
@@ -190,17 +218,18 @@ export function PauseMenu({ hud, game }: P) {
           <button className="btn" onClick={() => game()?.restart()}>RESTART</button>
           <button className="btn" onClick={() => game()?.toggleFullscreen()}>{fsLabel}</button>
         </div>
-        <label className="sensLabel">MOUSE SENSITIVITY <span id="sensVal">{sens.toFixed(1)}</span>
+        {!touch && <label className="sensLabel">MOUSE SENSITIVITY <span id="sensVal">{sens.toFixed(1)}</span>
           <input id="sens" type="range" min="0.2" max="3" step="0.1" value={sens} onChange={e => game()?.setSens(+e.target.value)} />
-        </label>
-        <div className="keys">
+        </label>}
+        <TouchSettings hud={hud} game={game} />
+        {!touch && <div className="keys">
           <b>WASD / ZQSD</b><span>Move · Shift sprint · Space jump</span>
           <b>Left / Right click</b><span>Shoot / Aim</span>
           <b>R · V · G</b><span>Reload · Knife · Grenade</span>
           <b>C</b><span>Crouch · slide while sprinting</span>
           <b>F</b><span>Buy · traps · Overclock</span>
           <b>Esc</b><span>Pause</span>
-        </div>
+        </div>}
         <p>{stats}</p>
       </div>
     </div>

@@ -45,6 +45,12 @@ export interface HudState {
   overTitle: string;
   team: { name: string; pts: number; st: number }[];
   life: string;
+  // touch controls
+  touch: boolean;
+  autoFire: boolean;
+  touchLook: number;
+  /** State the touch buttons show. */
+  pad: { ads: boolean; crouch: boolean; sprint: boolean; swap: boolean; nade: boolean };
 }
 
 const initial: HudState = {
@@ -55,6 +61,7 @@ const initial: HudState = {
   vignette: 0, crossOpacity: 1, crossGap: 8, prompt: '', bossPct: null, powers: [],
   edgeL: false, edgeR: false, banner: { html: '', on: false }, hit: { id: 0, kill: false }, nukeId: 0,
   overTitle: 'YOU DIED', team: [], life: '',
+  touch: false, autoFire: true, touchLook: 1, pad: { ads: false, crouch: false, sprint: false, swap: false, nade: false },
 };
 
 const same = (a: unknown, b: unknown) =>
