@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { GameMode } from './modes';
+import { loadTouchSettings, type TouchSettings } from './touch';
 
 export interface Pop { id: number; n: number; dx: number }
 export interface Stats { rounds: number; kills: number; heads: number; points: number }
@@ -47,8 +48,10 @@ export interface HudState {
   life: string;
   // touch controls
   touch: boolean;
-  autoFire: boolean;
-  touchLook: number;
+  touchCfg: TouchSettings;
+  /** The browser can go fullscreen (not iPhone Safari), and whether it is. */
+  canFs: boolean;
+  fullscreen: boolean;
   /** State the touch buttons show. */
   pad: { ads: boolean; crouch: boolean; sprint: boolean; swap: boolean; nade: boolean };
 }
@@ -61,7 +64,7 @@ const initial: HudState = {
   vignette: 0, crossOpacity: 1, crossGap: 8, prompt: '', bossPct: null, powers: [],
   edgeL: false, edgeR: false, banner: { html: '', on: false }, hit: { id: 0, kill: false }, nukeId: 0,
   overTitle: 'YOU DIED', team: [], life: '',
-  touch: false, autoFire: true, touchLook: 1, pad: { ads: false, crouch: false, sprint: false, swap: false, nade: false },
+  touch: false, touchCfg: loadTouchSettings(), canFs: false, fullscreen: false, pad: { ads: false, crouch: false, sprint: false, swap: false, nade: false },
 };
 
 const same = (a: unknown, b: unknown) =>

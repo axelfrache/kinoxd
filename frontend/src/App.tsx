@@ -11,6 +11,7 @@ import { TouchControls } from './ui/TouchControls';
 import { useHud } from './game/hudStore';
 import { defaultOption, fetchMapsConfig, loadOption, mapOptions, OPEN_CONFIG, refFor, resolveRef } from './maps/catalog';
 import type { MapData } from './maps/format';
+import { enterFullscreen } from './game/fullscreen';
 
 const MAP_KEY = 'kinoxd.map';
 
@@ -39,6 +40,8 @@ export default function App() {
     openEditor: () => setEditor(true),
   };
   const fail = (e: unknown) => setMapError(e instanceof Error ? e.message : String(e));
+  // phones: fullscreen has to be asked for inside the tap itself, before loading a map or waiting for the server
+  const phoneFullscreen = useCallback(() => { if (hud.get().touch) enterFullscreen(); }, [hud]);
 
   useEffect(() => {
     net.onChange = setLobby;
@@ -51,18 +54,20 @@ export default function App() {
   }, [net]);
   const actions = useMemo<LobbyActions>(() => ({
     create: (name, mode) => {
+      phoneFullscreen();
       const o = live.current.selected;
       (o ? refFor(o) : Promise.resolve(undefined)).then(ref => net.create(name, mode, ref)).catch(fail);
     },
-    join: (code, name) => { net.join(code, name).catch(() => {}); },
-    start: () => net.start(),
+    join: (code, name) => { phoneFullscreen(); net.join(code, name).catch(() => {}); },
+    start: () => { phoneFullscreen(); net.start(); },
     leave: () => net.leave(),
-  }), [net]);
+  }), [net, phoneFullscreen]);
   const playSolo = useCallback((mode: GameMode) => {
     const o = live.current.selected;
     if (!o) return;
+    phoneFullscreen();
     loadOption(o).then(m => gameRef.current?.start(mode, undefined, m)).catch(fail);
-  }, []);
+  }, [phoneFullscreen]);
   const testPlay = useCallback((m: MapData) => { setEditor(false); gameRef.current?.start('classic', undefined, m); }, []);
 
   // touch layout: the HUD makes room for the on-screen controls

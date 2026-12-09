@@ -278,19 +278,31 @@ html.touch,html.touch body{touch-action:none;-webkit-touch-callout:none;-webkit-
 
 #touch{position:fixed;inset:0;z-index:5;touch-action:none;user-select:none;-webkit-user-select:none;
   --sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px)}
-.tStick{position:absolute;left:calc(var(--sl) + 96px);top:calc(100% - 110px - var(--sb));width:112px;height:112px;margin:-56px 0 0 -56px;border-radius:50%;
-  border:2px solid rgba(242,239,230,.22);background:rgba(10,12,18,.18);pointer-events:none;transition:opacity .15s;opacity:.55}
-.tStick.active{opacity:1;transition:none}
-.tStick::before{content:'';position:absolute;left:50%;top:-38px;width:0;height:0;margin-left:-7px;border:7px solid transparent;border-bottom-color:rgba(242,239,230,.3)}
-.tKnob{position:absolute;left:50%;top:50%;width:50px;height:50px;margin:-25px 0 0 -25px;border-radius:50%;background:rgba(242,239,230,.55);border:2px solid rgba(0,0,0,.4)}
-.tSprintMark{position:absolute;left:50%;top:-62px;transform:translateX(-50%);font-style:normal;font-family:'Saira Extra Condensed';font-weight:700;font-size:13px;letter-spacing:.16em;color:rgba(242,239,230,.45)}
+.tStick{position:absolute;left:calc(var(--sl) + 40px + var(--R));top:calc(100% - 54px - var(--R) - var(--sb));width:calc(var(--R) * 2);height:calc(var(--R) * 2);
+  margin:calc(var(--R) * -1) 0 0 calc(var(--R) * -1);border-radius:50%;border:2px solid rgba(242,239,230,.25);background:rgba(10,12,18,.2);pointer-events:none;
+  transition:opacity .15s;opacity:calc(var(--top) * .6)}
+.tStick.active{opacity:var(--top);transition:none}
+.tKnob{position:absolute;left:50%;top:50%;width:calc(var(--R) * .9);height:calc(var(--R) * .9);margin:calc(var(--R) * -.45) 0 0 calc(var(--R) * -.45);border-radius:50%;
+  background:rgba(242,239,230,.55);border:2px solid rgba(0,0,0,.4)}
+/* past the ring, straight up: sprint */
+.tSprintZone{position:absolute;left:50%;top:calc(var(--R) * -.25 - 32px);width:86px;height:28px;margin-left:-43px;display:grid;place-items:center;border-radius:14px;
+  border:1px dashed rgba(242,239,230,.45);background:rgba(10,12,18,.35);opacity:0;transition:opacity .15s,background .1s}
+.tSprintZone b{font-family:'Saira Extra Condensed';font-weight:700;font-size:13px;letter-spacing:.18em;color:rgba(242,239,230,.75)}
+.tStick.active .tSprintZone,#touch.labels .tSprintZone{opacity:1}
+.tStick.sprint .tSprintZone{background:#e8b04a;border-style:solid;border-color:#e8b04a}
+.tStick.sprint .tSprintZone b{color:#0b0e15}
 .tStick.sprint .tKnob{background:#e8b04a}
-.tStick.sprint .tSprintMark{color:#e8b04a}
+.tStickHint,.tLookHint{position:absolute;font-style:normal;font-size:12px;letter-spacing:.04em;color:rgba(242,239,230,.75);text-shadow:0 1px 0 #000;white-space:nowrap;pointer-events:none}
+.tStickHint{left:50%;top:100%;margin-top:4px;transform:translateX(-50%)}
+.tLookHint{left:66%;top:47%;transform:translateX(-50%);padding:4px 10px;border:1px dashed rgba(242,239,230,.3);border-radius:12px}
 
 .tBtn{position:absolute;display:grid;place-items:center;border-radius:50%;padding:0;background:rgba(10,12,18,.38);border:2px solid rgba(242,239,230,.35);color:#f2efe6;
-  touch-action:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  touch-action:none;cursor:pointer;-webkit-tap-highlight-color:transparent;opacity:var(--top);transform:scale(var(--ts))}
 .tBtn svg{width:46%;height:46%;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 .tBtn span{position:absolute;left:-9999px}
+#touch.labels .tUse span{display:none}
+#touch.labels .tBtn span{left:50%;top:100%;margin-top:2px;transform:translateX(-50%);font-family:'Saira Condensed';font-weight:700;font-size:11px;letter-spacing:.06em;
+  text-transform:uppercase;white-space:nowrap;color:#f2efe6;text-shadow:0 1px 0 #000,0 0 4px #000;pointer-events:none}
 .tBtn:active{background:rgba(242,239,230,.25)}
 .tBtn.on{background:rgba(232,176,74,.35);border-color:#e8b04a;color:#ffd27a}
 .tFire{right:calc(var(--sr) + 28px);bottom:calc(var(--sb) + 56px);width:96px;height:96px;border-color:rgba(255,90,74,.7);background:rgba(196,42,34,.28)}
@@ -304,13 +316,14 @@ html.touch,html.touch body{touch-action:none;-webkit-touch-callout:none;-webkit-
 .tNade{right:calc(var(--sr) + 206px);bottom:calc(var(--sb) + 146px);width:50px;height:50px}
 .tNade.empty{opacity:.35}
 .tPause{left:50%;top:8px;width:40px;height:40px;margin-left:-20px;border-width:1px}
+.tFs{left:calc(50% + 46px);top:8px;width:40px;height:40px;border-width:1px}
 .tSwap{right:calc(var(--sr) + 118px);top:10px;width:46px;height:46px}
-.tUse{left:50%;bottom:calc(var(--sb) + 22px);transform:translateX(-50%);width:auto;height:46px;padding:0 26px;border-radius:23px;border-color:#e8b04a;background:rgba(232,176,74,.25)}
+.tUse{left:50%;bottom:calc(var(--sb) + 22px);transform:translateX(-50%) scale(var(--ts));width:auto;height:46px;padding:0 26px;border-radius:23px;border-color:#e8b04a;background:rgba(232,176,74,.25)}
 .tUse b{font-family:'Saira Extra Condensed';font-weight:900;font-size:20px;letter-spacing:.18em;color:#ffd27a}
 #rotate{display:none}
 /* very short screens (browser bars on a phone): a tighter arc */
 @media (max-height:360px){
-  .tStick{top:calc(100% - 88px - var(--sb))}
+  .tStick{top:calc(100% - 32px - var(--R) - var(--sb))}
   .tFire{width:80px;height:80px;bottom:calc(var(--sb) + 38px)}
   .tFireL{bottom:calc(var(--sb) + 168px);width:52px;height:52px}
   .tJump{bottom:calc(var(--sb) + 134px);right:calc(var(--sr) + 30px)}
@@ -366,4 +379,8 @@ html.touch .edge{display:none}
   .pauseBtns{flex-direction:row;width:auto}
   .pauseBtns .btn{font-size:18px;padding:4px 16px}
   #pause .card{gap:10px}
+  .touchSettings{display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:8px 22px;width:min(560px,92vw)}
+  .touchSettings .sensLabel{width:auto;font-size:14px}
 }
+.iphoneHint{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;padding:8px 14px;background:rgba(232,176,74,.12);border:1px solid rgba(232,176,74,.4);font-size:14px;color:rgba(242,239,230,.85);text-align:center}
+.iphoneHint b{color:#ffd27a}

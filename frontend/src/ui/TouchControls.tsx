@@ -1,12 +1,13 @@
 // On-screen controls for phones and tablets: a floating joystick on the left, swipe to look on the right, and a fire
 // button you can keep dragging to aim, with the other actions in an arc around it.
-import { useEffect, useRef, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { useHud, type HudStore } from '../game/hudStore';
 import type { GameApi } from '../game/game';
+import { showLabels } from '../game/touch';
 
 type P = { hud: HudStore; game: () => GameApi | null };
 
-const R = 56;              // joystick travel, px
+const STICK_R = 56;        // joystick travel at size 100%, px
 const SPRINT_PAST = 1.25;  // pushing the knob this far past the ring (upward) sprints
 
 const Icon = {
@@ -19,6 +20,7 @@ const Icon = {
   nade: <svg viewBox="0 0 24 24"><circle cx="12" cy="14" r="6" /><path d="M10 8V5h4v3M14 5l3-2" /></svg>,
   swap: <svg viewBox="0 0 24 24"><path d="M4 8h14l-3-3M20 16H6l3 3" /></svg>,
   pause: <svg viewBox="0 0 24 24"><path d="M9 5v14M15 5v14" /></svg>,
+  fullscreen: <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>,
 };
 
 /** A button that acts on press (and release), without starting a swipe under it. */
@@ -54,6 +56,8 @@ function Btn({ cls, on, label, children, onDown, onUp, onDrag }: {
 export function TouchControls({ hud, game }: P) {
   const show = useHud(hud, s => s.touch && s.phase === 'play' && !s.paused);
   const pad = useHud(hud, s => s.pad), prompt = useHud(hud, s => s.prompt), nades = useHud(hud, s => s.nades);
+  const cfg = useHud(hud, s => s.touchCfg), canFs = useHud(hud, s => s.canFs), fullscreen = useHud(hud, s => s.fullscreen);
+  const R = STICK_R * cfg.size;
   const t = () => game()?.touch;
 
   const rootRef = useRef<HTMLDivElement>(null), baseRef = useRef<HTMLDivElement>(null), knobRef = useRef<HTMLDivElement>(null);
@@ -111,11 +115,20 @@ export function TouchControls({ hud, game }: P) {
 
   if (!show) return null;
   const look = (dx: number, dy: number) => t()?.look(dx, dy);
+  const labels = showLabels(cfg);
+  const vars = { '--top': cfg.opacity, '--ts': cfg.size, '--R': R + 'px' } as CSSProperties;
   return (
-    <div id="touch" ref={rootRef} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onContextMenu={e => e.preventDefault()}>
-      <div className="tStick" ref={baseRef}><div className="tKnob" ref={knobRef} /><i className="tSprintMark">SPRINT</i></div>
+    <div id="touch" ref={rootRef} className={labels ? 'labels' : ''} style={vars}
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onContextMenu={e => e.preventDefault()}>
+      <div className="tStick" ref={baseRef}>
+        <div className="tSprintZone"><b>SPRINT</b></div>
+        <div className="tKnob" ref={knobRef} />
+        {labels && <i className="tStickHint">Move · push up past the ring to sprint</i>}
+      </div>
+      {labels && <div className="tLookHint">Swipe here to look around</div>}
 
       <Btn cls="tPause" label="Pause" onDown={() => t()?.pause()}>{Icon.pause}</Btn>
+      {canFs && !fullscreen && <Btn cls="tFs" label="Full screen" onDown={() => {}} onUp={() => t()?.fullscreen()}>{Icon.fullscreen}</Btn>}
       {pad.swap && <Btn cls="tSwap" label="Swap" onDown={() => t()?.swap()}>{Icon.swap}</Btn>}
       {prompt && <Btn cls="tUse" label="Use" onDown={() => t()?.use(true)} onUp={() => t()?.use(false)}><b>USE</b></Btn>}
 
