@@ -31,6 +31,8 @@ const MODELS = {
   streetTurn: 'Environment/glTF/Street_Turn.gltf', streetCrack2: 'Environment/glTF/Street_Straight_Crack2.gltf',
   trafficLight: 'Environment/glTF/TrafficLight_1.gltf', cone2: 'Environment/glTF/TrafficCone_2.gltf',
   wheel: 'Environment/glTF/Wheel.gltf', crate: 'Environment/glTF/Chest.gltf',
+  // perk machines: "Vending Machine" by J-Toastie (CC-BY, Poly Pizza)
+  vending: 'Environment/glTF/VendingMachine.glb',
   truckA: 'Vehicles/glTF/Vehicle_Truck_Armored.gltf', pickupA: 'Vehicles/glTF/Vehicle_Pickup_Armored.gltf', sportsCar: 'Vehicles/glTF/Vehicle_Sports.gltf',
 } as const;
 const TEXTURES = {
@@ -99,7 +101,7 @@ export async function loadAll(onProgress?: (p: number) => void) {
     ...keys.map(k => loader.loadAsync(U + MODELS[k]).then(g => {
       prepMaterials(g.scene);
       const skinned = !!g.animations.length;
-      if (!/^(blood|street)/.test(k)) addOutline(g.scene, k.startsWith('z') || k === 'dog' ? 0.012 : 0.018);
+      if (!/^(blood|street)/.test(k)) addOutline(g.scene, k.startsWith('z') || k === 'dog' ? 0.012 : k === 'vending' ? 0.00035 : 0.018); // the vending meshes are scaled ×80 in the file
       A.models[k] = { scene: g.scene, clips: g.animations, skinned };
       tick();
     }).catch(e => { console.warn('model failed', k, e); tick(); })),
