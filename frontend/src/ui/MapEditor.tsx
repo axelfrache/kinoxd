@@ -3,11 +3,11 @@
 // as a `.kinoxd-map.json` file, imported back, saved in "My maps" or played right away.
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import {
-  blankMap, FACING_VEC, FACINGS, LIMITS, mapFileName, PERK_COLORS, PERK_IDS, PERK_LABELS, PROP_MODELS, THEMES, TRAP_KINDS, TRAP_LABELS,
+  blankMap, FACING_VEC, FACINGS, FLOOR_LABELS, FLOORS, floorOf, LIMITS, STAIRS, mapFileName, PERK_COLORS, PERK_IDS, PERK_LABELS, PROP_MODELS, THEMES, TRAP_KINDS, TRAP_LABELS,
   WALLBUY_WEAPONS, WEAPON_LABELS, type Facing, type MapData, type MapObject, type MapOpening, type MapRoom, type Rect, type Theme,
   type TrapKind, type Vec2, type WallMount,
 } from '../maps/format';
-import { computeWalls, mountPoint, roomAt, WALL_T, type WallPiece } from '../maps/layout';
+import { computeWalls, insideRect, mountPoint, roomAt, stairsGeom, WALL_T, type WallPiece } from '../maps/layout';
 import { checkDraft, checkMap } from '../maps/validate';
 import { builtinMap } from '../maps/builtin';
 import { customMaps, deleteCustomMap, saveCustomMap } from '../maps/catalog';
@@ -15,12 +15,13 @@ import { customMaps, deleteCustomMap, saveCustomMap } from '../maps/catalog';
 const DRAFT_KEY = 'kinoxd.editor';
 const HISTORY = 100;
 
-type Tool = 'select' | 'room' | 'window' | 'door' | 'spawn' | 'perk' | 'wallbuy' | 'box' | 'overclock' | 'trap' | 'prop' | 'erase';
+type Tool = 'select' | 'room' | 'window' | 'door' | 'stairs' | 'spawn' | 'perk' | 'wallbuy' | 'box' | 'overclock' | 'trap' | 'prop' | 'erase';
 const TOOLS: { id: Tool; label: string; key: string; hint: string }[] = [
   { id: 'select', label: 'Select', key: 'V', hint: 'Click to select, drag to move. Drag a room corner to resize it. Right-drag or middle-drag to pan, wheel to zoom.' },
   { id: 'room', label: 'Room', key: 'B', hint: 'Drag a rectangle. Rooms that share an edge share a wall: cut a door in it.' },
-  { id: 'window', label: 'Window', key: 'W', hint: 'Click an outside wall. Zombies climb in through windows.' },
+  { id: 'window', label: 'Window', key: 'W', hint: 'Click an outside wall of the ground floor. Zombies climb in through windows, then take the stairs.' },
   { id: 'door', label: 'Door', key: 'D', hint: 'Click a wall between two rooms. Players buy doors to open the rooms behind.' },
+  { id: 'stairs', label: 'Stairs', key: 'S', hint: 'Click in a room: the flight climbs (arrow) to a room drawn over it on the floor above. Q turns it. Give it a price to close it until bought.' },
   { id: 'spawn', label: 'Spawn', key: 'P', hint: 'Click in a start room. One per player, or one for everybody.' },
   { id: 'perk', label: 'Perk', key: 'K', hint: 'Click in a room: the machine stands with its back to the nearest wall.' },
   { id: 'wallbuy', label: 'Wall gun', key: 'G', hint: 'Click a wall, on the side players will see it from.' },
@@ -69,8 +70,8 @@ function nearestWall(pieces: WallPiece[], p: Vec2, max = 0.9) {
 const onWall = (w: WallPiece, along: number): Vec2 => w.alongX ? [along, w.c] : [w.c, along];
 
 /** Facing away from the nearest wall of the room around `p`. */
-function awayFromWall(m: MapData, p: Vec2): Facing {
-  const r = roomAt(m, p[0], p[1]);
+function awayFromWall(m: MapData, p: Vec2, floor = 0): Facing {
+  const r = roomAt(m, p[0], p[1], floor);
   if (!r) return 'S';
   const [x1, z1, x2, z2] = r.rect;
   const d: [number, Facing][] = [[p[1] - z1, 'S'], [z2 - p[1], 'N'], [p[0] - x1, 'E'], [x2 - p[0], 'W']];
@@ -81,7 +82,7 @@ function awayFromWall(m: MapData, p: Vec2): Facing {
 function wallSpotNear(m: MapData, p: Vec2): WallMount {
   const r = roomAt(m, p[0], p[1]);
   if (!r) return { at: p, facing: 'S' };
-  const [x1, z1, x2, z2] = r.rect, f = awayFromWall(m, p);
+  const [x1, z1, x2, z2] = r.rect, f = awayFromWall(m, p, 0);
   const cl = (v: number, a: number, b: number) => snap(Math.max(a + 0.7, Math.min(b - 0.7, v)), 0.25);
   const at: Vec2 = f === 'S' ? [cl(p[0], x1, x2), z1] : f === 'N' ? [cl(p[0], x1, x2), z2] : f === 'E' ? [x1, cl(p[1], z1, z2)] : [x2, cl(p[1], z1, z2)];
   return { at, facing: f };
@@ -112,6 +113,8 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
   const [weapon, setWeapon] = useState<string>(WALLBUY_WEAPONS[0]);
   const [model, setModel] = useState<string>('barrel');
   const [trap, setTrap] = useState<TrapKind>('electric');
+  /** Floor being edited: only its rooms, walls and objects can be picked; the floor below shows through. */
+  const [floor, setFloor] = useState(0);
   const [view, setView] = useState<View>({ cx: 0, cz: 0, s: 24 });
   const [size, setSize] = useState({ w: 800, h: 600 });
   const [drag, setDragState] = useState<Drag | null>(null);
@@ -131,7 +134,11 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
   /** Shows a change while dragging (committed as one undo step on release). */
   const preview = (n: MapData) => { mapRef.current = n; setMapRaw(n); };
   const check = useMemo(() => checkMap(map), [map]);
-  const pieces = useMemo(() => computeWalls(map).pieces, [map]);
+  const allPieces = useMemo(() => computeWalls(map).pieces, [map]);
+  const pieces = useMemo(() => allPieces.filter(w => w.floor === floor), [allPieces, floor]);
+  const onFloor = (x: { floor?: number }) => floorOf(x) === floor;
+  /** Copies the current floor onto something new (left out on the ground floor). */
+  const fl = <T extends object>(o: T): T => floor ? { ...o, floor } : o;
   const library = useMemo(() => customMaps(), [libRev]);
 
   useEffect(() => { localStorage.setItem(DRAFT_KEY, JSON.stringify(map)); }, [map]);
@@ -167,20 +174,24 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
   function hit(p: Vec2): Sel | null {
     for (let i = map.objects.length - 1; i >= 0; i--) {
       const o = map.objects[i];
-      if (o.kind === 'trap' && dist(mountPoint(o.switch, 0.2), p) < 0.4) return { t: 'switch', i };
+      if (onFloor(o) && o.kind === 'trap' && dist(mountPoint(o.switch, 0.2), p) < 0.4) return { t: 'switch', i };
     }
     for (let i = map.objects.length - 1; i >= 0; i--) {
       const o = map.objects[i], q = objPoint(o);
-      if (q && dist(q, p) < objRadius(o)) return { t: 'object', i };
+      if (!onFloor(o)) continue;
+      if (o.kind === 'stairs' ? insideRect(stairsGeom(o).rect, p[0], p[1]) : q && dist(q, p) < objRadius(o)) return { t: 'object', i };
     }
     for (let i = map.openings.length - 1; i >= 0; i--) {
-      const o = map.openings[i], w = nearestWall(pieces, o.at, 0.01);
+      const o = map.openings[i];
+      if (!onFloor(o)) continue;
+      const w = nearestWall(pieces, o.at, 0.01);
       if (!w) { if (dist(o.at, p) < 0.6) return { t: 'opening', i }; continue; }
       const along = w.w.alongX ? p[0] - o.at[0] : p[1] - o.at[1], across = w.w.alongX ? p[1] - o.at[1] : p[0] - o.at[0];
       if (Math.abs(along) <= o.width / 2 && Math.abs(across) < 0.5) return { t: 'opening', i };
     }
     let best: Sel | null = null, area = Infinity;
     map.rooms.forEach((r, i) => {
+      if (!onFloor(r)) return;
       const [x1, z1, x2, z2] = r.rect, a = (x2 - x1) * (z2 - z1);
       if (p[0] >= x1 && p[0] <= x2 && p[1] >= z1 && p[1] <= z2 && a < area) { best = { t: 'room', i }; area = a; }
     });
@@ -196,13 +207,23 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
   // ---------- placing ----------
   function place(p: Vec2) {
     const n = clone(map);
-    const add = (o: MapObject) => { n.objects.push(o); commit(n); setSel({ t: 'object', i: n.objects.length - 1 }); };
+    const add = (o: MapObject) => { n.objects.push(fl(o)); commit(n); setSel({ t: 'object', i: n.objects.length - 1 }); };
     const fail = (msg: string) => setNotice(msg);
+    if (floor && (tool === 'window' || tool === 'spawn' || tool === 'trap')) return fail(`${tool === 'window' ? 'Windows' : tool === 'spawn' ? 'Spawns' : 'Traps'} go on the ground floor`);
+    if (floor === FLOORS - 1 && tool === 'stairs') return fail(`Stairs cannot climb past the ${FLOOR_LABELS[FLOORS - 1].toLowerCase()}`);
     switch (tool) {
+      case 'stairs': {
+        const at = snapP(p, 0.25), r = roomAt(n, at[0], at[1], floor);
+        if (!r) return fail('Click in a room: the stairs stand in it and climb to a room drawn over them upstairs');
+        // climb along the longer side of the room, away from the wall it is nearest
+        const [x1, z1, x2, z2] = r.rect, alongX = x2 - x1 >= z2 - z1;
+        const facing: Facing = alongX ? (at[0] < (x1 + x2) / 2 ? 'E' : 'W') : (at[1] < (z1 + z2) / 2 ? 'S' : 'N');
+        return add({ kind: 'stairs', at, facing });
+      }
       case 'window': case 'door': {
         const w = nearestWall(pieces, p);
         if (!w) return fail('Click on a wall');
-        n.openings.push({ type: tool, at: onWall(w.w, snap(w.along, 0.25)), width: tool === 'door' ? 2.5 : 2, ...(tool === 'door' ? { cost: 750 } : {}) });
+        n.openings.push(fl({ type: tool, at: onWall(w.w, snap(w.along, 0.25)), width: tool === 'door' ? 2.5 : 2, ...(tool === 'door' ? { cost: 750 } : {}) }));
         commit(n); setSel({ t: 'opening', i: n.openings.length - 1 }); return;
       }
       case 'spawn': return add({ kind: 'spawn', at: snapP(p, 0.25) });
@@ -210,7 +231,7 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
       case 'box': case 'overclock': {
         if (n.objects.some(o => o.kind === tool)) return fail(`Only one ${tool === 'box' ? 'mystery box' : 'Overclock machine'} per map: move the one there is`);
         const at = snapP(p, 0.25);
-        return add({ kind: tool, at, facing: awayFromWall(n, at) });
+        return add({ kind: tool, at, facing: awayFromWall(n, at, floor) });
       }
       case 'prop': return add({ kind: 'prop', model, at: snapP(p, 0.25) });
       case 'wallbuy': {
@@ -261,9 +282,11 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
       r.rect = [r3(x1 + dx), r3(z1 + dz), r3(x2 + dx), r3(z2 + dz)];
       if (r.lights) r.lights = r.lights.map(shift);
       // what is in the room or on its walls moves with it
-      n.openings.forEach((o, i) => { if (inside(d.base.openings[i].at)) o.at = shift(d.base.openings[i].at); });
+      const f = floorOf(r);
+      n.openings.forEach((o, i) => { if (floorOf(o) === f && inside(d.base.openings[i].at)) o.at = shift(d.base.openings[i].at); });
       n.objects.forEach((o, i) => {
         const b = d.base.objects[i];
+        if (floorOf(o) !== f) return;
         if ('at' in o && 'at' in b && inside(b.at)) o.at = shift(b.at);
         if (o.kind === 'trap' && b.kind === 'trap' && inside(b.switch.at)) o.switch.at = shift(b.switch.at);
       });
@@ -328,7 +351,7 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
       const a = drag.a, b = snapP(toWorld(e.clientX, e.clientY), 0.5), rect: Rect = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
       if (rect[2] - rect[0] >= LIMITS.roomMin && rect[3] - rect[1] >= LIMITS.roomMin) {
         const id = nextRoomId(map);
-        const room: MapRoom = { id, name: 'Room ' + id, rect, theme: map.rooms[map.rooms.length - 1]?.theme ?? 'bunker', ...(map.rooms.length ? {} : { start: true }) };
+        const room: MapRoom = { id, name: 'Room ' + id, rect, theme: map.rooms[map.rooms.length - 1]?.theme ?? 'bunker', ...(map.rooms.length || floor ? {} : { start: true }), ...(floor ? { floor } : {}) };
         commit({ ...map, rooms: [...map.rooms, room] }); setSel({ t: 'room', i: map.rooms.length });
       } else if (rect[2] > rect[0] || rect[3] > rect[1]) setNotice(`Rooms are ${LIMITS.roomMin} m wide at least`);
     } else if ((drag?.k === 'move' && drag.moved) || drag?.k === 'corner') {
@@ -353,19 +376,25 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
     if ((k === 'delete' || k === 'backspace') && sel) { e.preventDefault(); erase(sel.t === 'switch' ? { t: 'object', i: sel.i } : sel); return; }
     if (k === 'escape') { if (sel) setSel(null); else setTool('select'); return; }
     if (k === 'q' && sel && sel.t !== 'room') { rotate(sel); return; }
+    if (k === 'pageup' || k === 'pagedown') { e.preventDefault(); changeFloor(floor + (k === 'pageup' ? 1 : -1)); return; }
     const t = TOOLS.find(x => x.key.toLowerCase() === k);
     if (t) setTool(t.id);
   }
-  /** Q: turn the selection a step (props 45°, machines a quarter, fire grates across). */
+  /** Q: turn the selection a step (props 45°, machines and stairs a quarter, fire grates across). */
   function rotate(s: Sel) {
     const o = map.objects[s.i];
     if (s.t !== 'object' || !o) return;
     edit(m => {
       const x = m.objects[s.i];
       if (x.kind === 'prop') x.rot = r3(((x.rot ?? 0) + Math.PI / 4) % (Math.PI * 2));
-      else if (x.kind === 'box' || x.kind === 'overclock') x.facing = FACINGS[(FACINGS.indexOf(x.facing) + 1) % 4];
+      else if (x.kind === 'box' || x.kind === 'overclock' || x.kind === 'stairs') x.facing = FACINGS[(FACINGS.indexOf(x.facing) + 1) % 4];
       else if (x.kind === 'trap' && x.trap === 'fire') x.rot = x.rot ? 0 : 1;
     });
+  }
+
+  function changeFloor(f: number) {
+    if (f < 0 || f >= FLOORS || f === floor) return;
+    setFloor(f); setSel(null);
   }
 
   // ---------- files ----------
@@ -414,6 +443,16 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
   function drawObject(o: MapObject, i: number) {
     const s = isSel('object', i) ? ' sel' : '';
     switch (o.kind) {
+      case 'stairs': {
+        const g = stairsGeom(o), [x1, z1, x2, z2] = g.rect, steps: ReactNode[] = [];
+        for (let k = 1; k < 8; k++) {
+          const t = k / 8 * STAIRS.length, a: Vec2 = [g.low[0] + g.dir[0] * t, g.low[1] + g.dir[1] * t];
+          steps.push(g.dir[0] ? <line key={k} x1={a[0]} y1={z1} x2={a[0]} y2={z2} /> : <line key={k} x1={x1} y1={a[1]} x2={x2} y2={a[1]} />);
+        }
+        return <g key={i} className={'obj stairs' + s}><rect x={x1} y={z1} width={x2 - x1} height={z2 - z1} />{steps}
+          {arrow([g.low[0] + g.dir[0] * 0.6, g.low[1] + g.dir[1] * 0.6], o.facing, 3.6)}
+          <text className="small" x={g.foot[0]} y={g.foot[1]}>{o.cost ? `UP · ${o.cost}` : 'UP'}</text></g>;
+      }
       case 'spawn': return <g key={i} className={'obj spawn' + s}><circle cx={o.at[0]} cy={o.at[1]} r={0.4} /><text x={o.at[0]} y={o.at[1]}>P</text></g>;
       case 'perk': return <g key={i} className={'obj perk' + s}><rect x={o.at[0] - 0.5} y={o.at[1] - 0.5} width={1} height={1} style={{ fill: PERK_COLORS[o.perk] }} /><text x={o.at[0]} y={o.at[1]}>{PERK_LABELS[o.perk]?.[0]}</text></g>;
       case 'box': case 'overclock': {
@@ -482,6 +521,10 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
       </div>}
 
       <nav className="edTools">
+        <div className="edFloors" role="tablist" aria-label="Floor">
+          {FLOOR_LABELS.slice(0, FLOORS).map((l, f) => <button key={f} role="tab" aria-selected={floor === f} className={floor === f ? 'on' : ''} onClick={() => changeFloor(f)}
+            title="Page Up / Page Down">{l}<small>{map.rooms.filter(r => floorOf(r) === f).length}</small></button>)}
+        </div>
         {TOOLS.map(t => <button key={t.id} className={tool === t.id ? 'on' : ''} onClick={() => setTool(t.id)} title={`${t.label} (${t.key})`}>{t.label}<kbd>{t.key}</kbd></button>)}
         <div className="edToolOpts">
           {tool === 'perk' && <select value={perk} onChange={e => setPerk(e.target.value)}>{PERK_IDS.map(p => <option key={p} value={p}>{PERK_LABELS[p]}</option>)}</select>}
@@ -496,7 +539,10 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
         style={{ ['--px' as string]: px }}>
         <g className="grid">{gridLines}</g>
         <line className="axis" x1={-LIMITS.coord} y1={0} x2={LIMITS.coord} y2={0} /><line className="axis" x1={0} y1={-LIMITS.coord} x2={0} y2={LIMITS.coord} />
+        {floor > 0 && map.rooms.map((r, i) => floorOf(r) !== floor - 1 ? null
+          : <rect key={'gr' + i} className="ghostRoom" x={r.rect[0]} y={r.rect[1]} width={r.rect[2] - r.rect[0]} height={r.rect[3] - r.rect[1]} />)}
         {map.rooms.map((r, i) => {
+          if (!onFloor(r)) return null;
           const [x1, z1, x2, z2] = r.rect;
           return <g key={'r' + i} className={'room' + (isSel('room', i) ? ' sel' : '') + (r.start ? ' start' : '')}>
             <rect x={x1} y={z1} width={x2 - x1} height={z2 - z1} style={{ fill: THEMES[r.theme].color }} />
@@ -513,9 +559,16 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
           if (w.b > cur) box(cur, w.b, 'wall', 'end');
           return <g key={'w' + i}>{segs}</g>;
         })}
-        {map.openings.map((o, i) => nearestWall(pieces, o.at, 0.01) && pieces.some(w => w.gaps.some(g => g.opening === i)) ? null
+        {map.openings.map((o, i) => !onFloor(o) || (nearestWall(pieces, o.at, 0.01) && pieces.some(w => w.gaps.some(g => g.opening === i))) ? null
           : <circle key={'bad' + i} className={'badOpening' + (isSel('opening', i) ? ' sel' : '')} cx={o.at[0]} cy={o.at[1]} r={0.5} />)}
-        {map.objects.map(drawObject)}
+        {map.objects.map((o, i) => {
+          if (o.kind === 'stairs' && floorOf(o) === floor - 1) {
+            // stairs from the floor below come up through a hole in this one
+            const [x1, z1, x2, z2] = stairsGeom(o).rect, h = stairsGeom(o).head;
+            return <g key={i} className="well"><rect x={x1} y={z1} width={x2 - x1} height={z2 - z1} /><text className="small" x={h[0]} y={h[1]}>DOWN</text></g>;
+          }
+          return onFloor(o) ? drawObject(o, i) : null;
+        })}
         {selRoom && ([0, 2] as const).flatMap(cx => ([1, 3] as const).map(cz =>
           <rect key={cx + '' + cz} className="handle" x={selRoom.rect[cx] - 5 * px} y={selRoom.rect[cz] - 5 * px} width={10 * px} height={10 * px} />))}
         {newRoom && <rect className="newRoom" x={Math.min(newRoom.a[0], newRoom.b[0])} y={Math.min(newRoom.a[1], newRoom.b[1])}
@@ -540,11 +593,11 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
           {field('Name', <input value={selRoom.name} maxLength={LIMITS.nameLen} onChange={e => edit(m => { m.rooms[sel!.i].name = e.target.value; })} />)}
           {field('Look', <select value={selRoom.theme} onChange={e => edit(m => { m.rooms[sel!.i].theme = e.target.value as Theme; })}>
             {Object.entries(THEMES).map(([k, t]) => <option key={k} value={k}>{t.label}</option>)}</select>)}
-          <label className="edCheck"><input type="checkbox" checked={!!selRoom.start} onChange={e => edit(m => { const r = m.rooms[sel!.i]; if (e.target.checked) r.start = true; else delete r.start; })} />Start room (open from the start)</label>
+          {floor === 0 && <label className="edCheck"><input type="checkbox" checked={!!selRoom.start} onChange={e => edit(m => { const r = m.rooms[sel!.i]; if (e.target.checked) r.start = true; else delete r.start; })} />Start room (open from the start)</label>}
           <div className="edRow">
             {(['X min', 'Z min', 'X max', 'Z max'] as const).map((l, k) => <span key={l}>{field(l, numIn(selRoom.rect[k], v => edit(m => { const r = m.rooms[sel!.i]; r.rect[k] = v; delete r.lights; }), 0.5))}</span>)}
           </div>
-          <p className="hint">{r3(selRoom.rect[2] - selRoom.rect[0])} × {r3(selRoom.rect[3] - selRoom.rect[1])} m{selRoom.lights ? ` · ${selRoom.lights.length} placed lights` : ' · lights spread automatically'}</p>
+          <p className="hint">{FLOOR_LABELS[floorOf(selRoom)]} · {r3(selRoom.rect[2] - selRoom.rect[0])} × {r3(selRoom.rect[3] - selRoom.rect[1])} m{selRoom.lights ? ` · ${selRoom.lights.length} placed lights` : ' · lights spread automatically'}</p>
           <button className="edBtn danger" onClick={() => erase(sel!)}>Delete room</button>
         </section>}
 
@@ -561,8 +614,12 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
             {PERK_IDS.map(p => <option key={p} value={p}>{PERK_LABELS[p]}</option>)}</select>)}
           {selObject.kind === 'wallbuy' && field('Weapon', <select value={selObject.weapon} onChange={e => objEdit(o => { if (o.kind === 'wallbuy') o.weapon = e.target.value; })}>
             {WALLBUY_WEAPONS.map(w => <option key={w} value={w}>{WEAPON_LABELS[w]}</option>)}</select>)}
-          {(selObject.kind === 'box' || selObject.kind === 'overclock') && field('Faces', <select value={selObject.facing} onChange={e => objEdit(o => { if (o.kind === 'box' || o.kind === 'overclock') o.facing = e.target.value as Facing; })}>
+          {(selObject.kind === 'box' || selObject.kind === 'overclock' || selObject.kind === 'stairs') && field(selObject.kind === 'stairs' ? 'Climbs toward' : 'Faces', <select value={selObject.facing} onChange={e => objEdit(o => { if (o.kind === 'box' || o.kind === 'overclock' || o.kind === 'stairs') o.facing = e.target.value as Facing; })}>
             {FACINGS.map(f => <option key={f} value={f}>{({ N: 'North (up)', E: 'East (right)', S: 'South (down)', W: 'West (left)' })[f]}</option>)}</select>)}
+          {selObject.kind === 'stairs' && <>
+            {field('Price (0 = open from the start)', numIn(selObject.cost ?? 0, v => objEdit(o => { if (o.kind === 'stairs') { if (v > 0) o.cost = Math.round(v); else delete o.cost; } }), 250, 0, 100000))}
+            <p className="hint">{STAIRS.length} × {STAIRS.width} m, from the {FLOOR_LABELS[floor].toLowerCase()} to the {FLOOR_LABELS[floor + 1]?.toLowerCase()}. Draw a room over the whole flight up there.</p>
+          </>}
           {selObject.kind === 'prop' && <>
             {field('Model', <select value={selObject.model} onChange={e => objEdit(o => { if (o.kind === 'prop') o.model = e.target.value; })}>{PROP_MODELS.map(p => <option key={p}>{p}</option>)}</select>)}
             {field('Rotation (°)', numIn(deg(selObject.rot ?? 0), v => objEdit(o => { if (o.kind === 'prop') o.rot = r3(v * Math.PI / 180); }), 15))}
@@ -587,11 +644,12 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
           </ul>
         </section>
         <p className="hint">{TOOLS.find(t => t.id === tool)!.hint}</p>
+        {floor > 0 && !map.rooms.some(onFloor) && <p className="hint">The {FLOOR_LABELS[floor].toLowerCase()} is empty: draw rooms over the floor below (shown dashed), then put stairs downstairs to reach them.</p>}
       </aside>
 
       <footer className="edStatus">
         <span>{cursor ? `x ${cursor[0].toFixed(1)} · z ${cursor[1].toFixed(1)}` : ''}</span>
-        <span>{map.rooms.length} rooms · {map.openings.length} openings · {map.objects.length} objects · autosaved in this browser</span>
+        <span>{FLOOR_LABELS[floor]} · {map.rooms.length} rooms · {map.openings.length} openings · {map.objects.length} objects · autosaved in this browser</span>
         {notice && <span className="edNotice">{notice}</span>}
       </footer>
     </div>

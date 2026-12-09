@@ -4,8 +4,8 @@ import type { WeaponDef } from './weapons';
 import { buildExterior, groundTexture } from './exterior';
 import type { PerkDef } from './perks';
 export type { PerkDef };
-import { FACING_VEC, facingYaw, type MapData, type Theme, type Vec2 } from '../maps/format';
-import { computeWalls, roomLights, WALL_H, WALL_T, type WallGap, type WallPiece } from '../maps/layout';
+import { FACING_VEC, facingYaw, floorOf, STAIRS, type MapData, type Theme, type Vec2 } from '../maps/format';
+import { computeWalls, FLOOR_H, floorY, insideRect, roomLights, stairsGeom, stairsRooms, WALL_H, WALL_T, type WallGap, type WallPiece } from '../maps/layout';
 export { INK };
 
 const lineMat = new THREE.LineBasicMaterial({ color: INK });
@@ -57,12 +57,19 @@ export function box(w: number, h: number, d: number, color: THREE.ColorRepresent
   return outlined(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
 }
 
-export interface Collider { minX: number; maxX: number; minZ: number; maxZ: number; type: string; ref?: unknown; active: boolean }
-type XZ = { x: number; z: number };
+/** A box that blocks movement: its extent on the ground, and (when set) the heights it spans. */
+export interface Collider { minX: number; maxX: number; minZ: number; maxZ: number; y0?: number; y1?: number; type: string; ref?: unknown; active: boolean }
+type XZ = { x: number; z: number; y?: number };
 
-export function collideCircle(p: XZ, r: number, cols: Collider[], skipWindows: boolean) {
+/**
+ * Pushes a circle of radius `r` out of the colliders. Only colliders that overlap the heights `p.y + lo` to
+ * `p.y + hi` count (a body by default), so walls of another floor do not get in the way.
+ */
+export function collideCircle(p: XZ, r: number, cols: Collider[], skipWindows: boolean, lo = 0.3, hi = 1.7) {
+  const y = p.y ?? 0;
   for (const c of cols) {
     if (!c.active || (skipWindows && c.type === 'window')) continue;
+    if (c.y0 !== undefined && (y + hi <= c.y0 + 0.05 || y + lo >= c.y1!)) continue;
     const cx = Math.max(c.minX, Math.min(p.x, c.maxX)), cz = Math.max(c.minZ, Math.min(p.z, c.maxZ));
     const dx = p.x - cx, dz = p.z - cz, d2 = dx * dx + dz * dz;
     if (d2 >= r * r) continue;
@@ -89,7 +96,7 @@ const repeatTex = (key: TexKey, rx: number, ry: number) => { const t = A.tex[key
 const CHALK = 0xf2efe6;
 
 export type RoomId = string;
-export interface Room { id: RoomId; name: string; minX: number; maxX: number; minZ: number; maxZ: number; open: boolean }
+export interface Room { id: RoomId; name: string; minX: number; maxX: number; minZ: number; maxZ: number; open: boolean; floor: number; y: number }
 export interface GameWindow {
   center: THREE.Vector3; n: THREE.Vector3; room: RoomId; count: number; planks: THREE.Mesh[];
   out: THREE.Vector3; in: THREE.Vector3; collider: Collider; blocked?: boolean; setCount(k: number): void;
@@ -97,6 +104,15 @@ export interface GameWindow {
 export interface Door {
   mesh: THREE.Group; panel: THREE.Mesh; center: THREE.Vector3; cost: number; open: boolean; a: RoomId; b: RoomId;
   side: Partial<Record<RoomId, THREE.Vector3>>; collider: Collider;
+  /** Stairs: the flight this gate closes (the door links the room at its foot to the room above). */
+  stairs?: Stairs;
+}
+/** A flight of stairs: a ramp from `foot` (floor `floor`) to `head` (the floor above), walled on its sides. */
+export interface Stairs {
+  rect: [number, number, number, number]; floor: number; base: number; dir: Vec2; low: Vec2;
+  foot: THREE.Vector3; head: THREE.Vector3; lower: RoomId; upper: RoomId; door: Door;
+  /** Height of the steps at (x, z) (inside the flight). */
+  heightAt(x: number, z: number): number;
 }
 export interface WallBuy { def: WeaponDef; pos: THREE.Vector3; group: THREE.Group }
 export interface PerkMachine extends PerkDef { pos: THREE.Vector3; group: THREE.Group; light: THREE.PointLight; body: THREE.Object3D; collider: Collider }
@@ -106,14 +122,23 @@ export interface MysteryBox { pos: THREE.Vector3; chest: THREE.Object3D; light: 
 export interface World {
   colliders: Collider[]; solids: THREE.Object3D[]; windows: GameWindow[]; doors: Door[]; wallBuys: WallBuy[];
   perks: PerkMachine[]; rooms: Room[]; lights: CeilLight[]; blood: THREE.Object3D[];
-  room(id: RoomId): Room; roomAt(x: number, z: number): Room | null;
+  stairs: Stairs[];
+  /** The flights as obstacles, for zombies that are not taking them. */
+  stairBlocks: Collider[];
+  room(id: RoomId): Room;
+  /** Room at (x, z) on the floor of a body standing at height `y` (ground floor by default). */
+  roomAt(x: number, z: number, y?: number): Room | null;
+  /** Height of what you would stand on at (x, z), coming from height `y`: floors, steps or the ground. */
+  groundAt(x: number, z: number, y: number): number;
+  /** Flight of stairs under (x, z) for a body at height `y`, if any. */
+  stairsAt(x: number, z: number, y: number): Stairs | null;
   box: MysteryBox; panelOn: THREE.Material; panelOff: THREE.Material;
   prop(key: ModelKey, x: number, z: number, ry?: number, size?: number | null, collide?: boolean, y?: number): THREE.Object3D;
   addWallBuy(def: WeaponDef, pos: THREE.Vector3, normal: THREE.Vector3): WallBuy;
-  addPerk(p: PerkDef, x: number, z: number): PerkMachine;
+  addPerk(p: PerkDef, x: number, z: number, y?: number): PerkMachine;
   /** Takes every perk machine out of the map (Hell mode). */
   removePerks(): void;
-  addBlood(x: number, z: number): void;
+  addBlood(x: number, z: number, y?: number): void;
   openDoor(door: Door): void;
   update(dt: number, t: number): void;
 }
@@ -132,11 +157,26 @@ const THEME_LOOK: Record<Theme, { wall: TexKey; wallTint?: number; floor: TexKey
  * Perks, wall buys, the Overclock machine and traps are added by the game from the same map.
  */
 export function buildWorld(scene: THREE.Object3D, map: MapData): World {
-  const W = { colliders: [], solids: [], windows: [], doors: [], wallBuys: [], perks: [], rooms: [], lights: [], blood: [] } as unknown as World;
+  const W = { colliders: [], solids: [], windows: [], doors: [], wallBuys: [], perks: [], rooms: [], lights: [], blood: [], stairs: [], stairBlocks: [] } as unknown as World;
   const H = WALL_H, T = WALL_T;
-  for (const r of map.rooms) W.rooms.push({ id: r.id, name: r.name, minX: r.rect[0], minZ: r.rect[1], maxX: r.rect[2], maxZ: r.rect[3], open: !!r.start });
+  for (const r of map.rooms) W.rooms.push({ id: r.id, name: r.name, minX: r.rect[0], minZ: r.rect[1], maxX: r.rect[2], maxZ: r.rect[3], open: !!r.start, floor: floorOf(r), y: floorY(floorOf(r)) });
   W.room = id => W.rooms.find(r => r.id === id)!;
-  W.roomAt = (x, z) => W.rooms.find(r => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) || null;
+  const inRoom = (r: Room, x: number, z: number) => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ;
+  W.roomAt = (x, z, y = 0) => {
+    let best: Room | null = null;
+    for (const r of W.rooms) if (r.y <= y + 1 && inRoom(r, x, z) && (!best || r.y > best.y)) best = r;
+    return best;
+  };
+  /** The floor of `f` is open at (x, z): stairs from the floor below climb through it. */
+  const holeAt = (x: number, z: number, f: number) => W.stairs.some(s => s.floor + 1 === f && insideRect(s.rect, x, z));
+  W.groundAt = (x, z, y) => {
+    const lim = y + 0.55; // what is no higher than a step up
+    let g = 0;
+    for (const r of W.rooms) if (r.y > g && r.y <= lim && inRoom(r, x, z) && !holeAt(x, z, r.floor)) g = r.y;
+    for (const s of W.stairs) if (insideRect(s.rect, x, z)) { const h = s.heightAt(x, z); if (h > g && h <= lim) g = h; }
+    return g;
+  };
+  W.stairsAt = (x, z, y) => W.stairs.find(s => insideRect(s.rect, x, z) && y > s.base - 0.3 && y < s.base + FLOOR_H - 0.05) ?? null;
 
   const theme = new Map(map.rooms.map(r => [r.id, r.theme]));
   const wallMats = new Map<Theme, THREE.Material>();
@@ -148,8 +188,10 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
     if (!wallMats.has(th)) wallMats.set(th, new THREE.MeshLambertMaterial({ map: A.tex[L.wall], color: L.wallTint ?? 0xffffff }));
     return wallMats.get(th)!;
   };
-  const col = (x1: number, z1: number, x2: number, z2: number, type = 'wall', ref: unknown = null): Collider => {
-    const c = { minX: Math.min(x1, x2), maxX: Math.max(x1, x2), minZ: Math.min(z1, z2), maxZ: Math.max(z1, z2), type, ref, active: true };
+  /** Floor everything built next stands on (walls, props, machines). */
+  let base = 0;
+  const col = (x1: number, z1: number, x2: number, z2: number, type = 'wall', ref: unknown = null, y0 = base, y1 = base + H): Collider => {
+    const c = { minX: Math.min(x1, x2), maxX: Math.max(x1, x2), minZ: Math.min(z1, z2), maxZ: Math.max(z1, z2), y0, y1, type, ref, active: true };
     W.colliders.push(c); return c;
   };
   type Rect = [number, number, number, number];
@@ -168,16 +210,17 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
     const rect = (a: number, b: number): Rect => alongX ? [a, c - T / 2, b, c + T / 2] : [c - T / 2, a, c + T / 2, b];
     const mats: THREE.Material[] = [out, out, top, top, out, out];
     mats[alongX ? 4 : 0] = sideMat(p.plus); mats[alongX ? 5 : 1] = sideMat(p.minus);
+    base = floorY(p.floor);
     let cur = p.a;
     for (const g of p.gaps) {
-      if (g.a > cur) { const r = rect(cur, g.a); wallBox(...r, 0, H, mats); col(...r); }
+      if (g.a > cur) { const r = rect(cur, g.a); wallBox(...r, base, base + H, mats); col(...r); }
       gap(g); cur = g.b;
     }
-    if (p.b > cur) { const r = rect(cur, p.b); wallBox(...r, 0, H, mats); col(...r); }
+    if (p.b > cur) { const r = rect(cur, p.b); wallBox(...r, base, base + H, mats); col(...r); }
 
     function gap(g: WallGap) {
       const r = rect(g.a, g.b), mid = (g.a + g.b) / 2, w = g.b - g.a;
-      const center = alongX ? new THREE.Vector3(mid, 0, c) : new THREE.Vector3(c, 0, mid);
+      const center = alongX ? new THREE.Vector3(mid, base, c) : new THREE.Vector3(c, base, mid);
       const axis = alongX ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0);
       if (g.type === 'window') {
         const n = axis.clone().multiplyScalar(g.inward!);
@@ -197,7 +240,7 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
         win.setCount = k => { win.count = k; win.planks.forEach((pl, i) => pl.visible = i < k); };
         W.windows.push(win);
       } else {
-        wallBox(...r, 2.6, H, mats);
+        wallBox(...r, base + 2.6, base + H, mats);
         const mesh = new THREE.Group();
         const dm = new THREE.MeshLambertMaterial({ map: repeatTex('door', 2, 1) });
         const panel = outlined(new THREE.BoxGeometry(alongX ? w : 0.2, 2.6, alongX ? 0.2 : w), [top, top, top, top, top, top].map((m, i) => (alongX ? i >= 4 : i <= 1) ? dm : m));
@@ -212,6 +255,7 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
   }
   const { pieces } = computeWalls(map);
   pieces.forEach(wall);
+  base = 0;
 
   // floors, ceilings & lights
   const plane = (w: number, d: number, mat: THREE.Material, x: number, y: number, z: number, down?: boolean) => {
@@ -225,16 +269,34 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
   plane(260, 260, new THREE.MeshLambertMaterial({ map: ground }), map.exterior === 'street' ? 4 : cx, -0.02, map.exterior === 'street' ? 0 : cz);
   const panelMat = new THREE.MeshBasicMaterial({ map: A.tex.ceilLight });
   const panelOff = new THREE.MeshLambertMaterial({ map: A.tex.ceilLight, color: 0x555555 });
-  const ceilLight = (x: number, z: number, color: number, intensity: number) => {
-    const p = plane(1.6, 1.6, panelMat, x, H - 0.01, z, true);
-    const l = new THREE.PointLight(color, intensity, 16, 1.4); l.position.set(x, H - 0.4, z); scene.add(l);
+  const ceilLight = (x: number, z: number, y: number, color: number, intensity: number) => {
+    const p = plane(1.6, 1.6, panelMat, x, y + H - 0.01, z, true);
+    const l = new THREE.PointLight(color, intensity, 16, 1.4); l.position.set(x, y + H - 0.4, z); scene.add(l);
     W.lights.push({ l, p, base: intensity, flicker: Math.random() < 0.35, t: Math.random() * 10 });
   };
+  const flights = map.objects.flatMap(o => o.kind === 'stairs' ? [stairsGeom(o)] : []);
+  /** A floor (facing up) or ceiling (facing down) over `rect`, open where stairs climb through it. */
+  const slab = (rect: [number, number, number, number], holes: [number, number, number, number][], y: number, mat: THREE.Material, down: boolean) => {
+    const k = down ? 1 : -1; // shape y is world z (ceiling) or -z (floor, turned the other way)
+    const ring = (r: [number, number, number, number], path: THREE.Path) => {
+      path.moveTo(r[0], r[1] * k); path.lineTo(r[2], r[1] * k); path.lineTo(r[2], r[3] * k); path.lineTo(r[0], r[3] * k); path.lineTo(r[0], r[1] * k);
+    };
+    const shape = new THREE.Shape(); ring(rect, shape);
+    for (const h of holes) { const hole = new THREE.Path(); ring(h, hole); shape.holes.push(hole); }
+    const m = new THREE.Mesh(new THREE.ShapeGeometry(shape), mat);
+    m.rotation.x = down ? Math.PI / 2 : -Math.PI / 2; m.position.y = y; scene.add(m); return m;
+  };
   for (const r of map.rooms) {
-    const [x1, z1, x2, z2] = r.rect, w = x2 - x1, d = z2 - z1, mx = (x1 + x2) / 2, mz = (z1 + z2) / 2, L = THEME_LOOK[r.theme];
-    plane(w, d, new THREE.MeshLambertMaterial({ map: repeatTex(L.floor, w / 1.6, d / 1.6), color: L.floorTint ?? 0xffffff }), mx, 0, mz);
-    plane(w + T, d + T, new THREE.MeshLambertMaterial({ map: repeatTex('ceil', (w + T) / 1.6, (d + T) / 1.6), color: L.ceil }), mx, H, mz, true);
-    for (const [x, z] of roomLights(r)) ceilLight(x, z, L.light, L.intensity);
+    const [x1, z1, x2, z2] = r.rect, f = floorOf(r), y = floorY(f), L = THEME_LOOK[r.theme];
+    const holesIn = (from: number) => flights.filter(g => g.floor === from && insideRect(r.rect, (g.rect[0] + g.rect[2]) / 2, (g.rect[1] + g.rect[3]) / 2)).map(g => g.rect);
+    const floorMat = new THREE.MeshLambertMaterial({ map: repeatTex(L.floor, 1 / 1.6, 1 / 1.6), color: L.floorTint ?? 0xffffff, side: f ? THREE.DoubleSide : THREE.FrontSide });
+    const fl = slab(r.rect, holesIn(f - 1), y, floorMat, false);
+    if (f) W.solids.push(fl); // upstairs floors stop bullets
+    slab([x1 - T / 2, z1 - T / 2, x2 + T / 2, z2 + T / 2], holesIn(f), y + H, new THREE.MeshLambertMaterial({ map: repeatTex('ceil', 1 / 1.6, 1 / 1.6), color: L.ceil }), true);
+    for (const [x, z] of roomLights(r)) {
+      if (flights.some(g => g.floor === f && insideRect(g.rect, x, z, 0.8))) continue; // no lamp over a stairwell
+      ceilLight(x, z, y, L.light, L.intensity);
+    }
   }
   W.panelOn = panelMat; W.panelOff = panelOff;
 
@@ -244,27 +306,30 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
     o.rotation.y = ry; o.position.set(x, y, z); scene.add(o);
     if (collide) {
       o.updateMatrixWorld(true);
-      const b = new THREE.Box3().setFromObject(o);
-      col(b.min.x + 0.05, b.min.z + 0.05, b.max.x - 0.05, b.max.z - 0.05);
+      const b = new THREE.Box3().setFromObject(o), f = Math.max(0, Math.floor((y + 0.01) / FLOOR_H)) * FLOOR_H;
+      col(b.min.x + 0.05, b.min.z + 0.05, b.max.x - 0.05, b.max.z - 0.05, 'wall', null, f, f + H);
       const hb = new THREE.Mesh(new THREE.BoxGeometry(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z), new THREE.MeshBasicMaterial({ visible: false }));
       b.getCenter(hb.position); scene.add(hb); W.solids.push(hb);
     }
     return o;
   };
   W.prop = prop;
-  for (const o of map.objects) if (o.kind === 'prop') prop(o.model as ModelKey, o.at[0], o.at[1], o.rot ?? 0, o.size ?? null, o.collide ?? true, o.y ?? 0);
+  for (const o of map.objects) if (o.kind === 'prop') prop(o.model as ModelKey, o.at[0], o.at[1], o.rot ?? 0, o.size ?? null, o.collide ?? true, floorY(floorOf(o)) + (o.y ?? 0));
 
   // night street around the compound (decor only)
   const exterior = map.exterior === 'street' ? buildExterior(scene, prop) : { update() {} };
 
   // mystery box spot (a map always has one: the validator makes sure of it)
   const bo = map.objects.find(o => o.kind === 'box') ?? { kind: 'box' as const, at: [0, 0] as Vec2, facing: 'S' as const };
-  const [bxp, bzp] = bo.at, fv = FACING_VEC[bo.facing];
-  const chest = prop('chest', bxp, bzp, facingYaw(bo.facing), 1.4);
-  const boxLight = new THREE.PointLight(0x6fd0ff, 4, 5, 1.5); boxLight.position.set(bxp + fv[0] * 0.25, 1.2, bzp + fv[1] * 0.25); scene.add(boxLight);
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.6, 9, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0x6fd0ff, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-  beam.position.set(bxp, 4.5, bzp); scene.add(beam);
-  W.box = { pos: new THREE.Vector3(bxp, 0, bzp), chest, light: boxLight, beam, cost: 950 };
+  const [bxp, bzp] = bo.at, fv = FACING_VEC[bo.facing], by = floorY(floorOf(bo));
+  const chest = prop('chest', bxp, bzp, facingYaw(bo.facing), 1.4, true, by);
+  const boxLight = new THREE.PointLight(0x6fd0ff, 4, 5, 1.5); boxLight.position.set(bxp + fv[0] * 0.25, by + 1.2, bzp + fv[1] * 0.25); scene.add(boxLight);
+  // the beam rises out of the roof, unless a room upstairs is over the box
+  const roofed = map.rooms.some(r => floorOf(r) === floorOf(bo) + 1 && bxp >= r.rect[0] && bxp <= r.rect[2] && bzp >= r.rect[1] && bzp <= r.rect[3]);
+  const beamH = roofed ? H - 0.05 : 9;
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.6, beamH, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0x6fd0ff, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  beam.position.set(bxp, by + beamH / 2, bzp); scene.add(beam);
+  W.box = { pos: new THREE.Vector3(bxp, by, bzp), chest, light: boxLight, beam, cost: 950 };
 
   W.addWallBuy = (def, pos, normal) => {
     const g = new THREE.Group(); g.position.copy(pos); g.lookAt(pos.clone().add(normal));
@@ -278,11 +343,11 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
     W.wallBuys.push(wb); return wb;
   };
 
-  W.addPerk = (p, x, z) => {
-    const g = new THREE.Group(); g.position.set(x, 0, z);
+  W.addPerk = (p, x, z, y = 0) => {
+    const g = new THREE.Group(); g.position.set(x, y, z);
     // back against the nearest wall, front (the model's +Z) toward the room
     scene.updateMatrixWorld(); // nothing has been rendered yet: the walls' world matrices are still unset
-    const ray = new THREE.Raycaster(), from = new THREE.Vector3(x, 1, z), walls = W.solids.filter(o => !W.perks.some(pk => pk.body === o));
+    const ray = new THREE.Raycaster(), from = new THREE.Vector3(x, y + 1, z), walls = W.solids.filter(o => !W.perks.some(pk => pk.body === o));
     let face = new THREE.Vector3(0, 0, 1), best = Infinity;
     for (const d of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       ray.set(from, new THREE.Vector3(d[0], 0, d[1])); ray.far = 4;
@@ -299,8 +364,8 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
     const l = new THREE.PointLight(p.glow, 6, 5, 1.5); l.position.set(0, 1.6, s.z / 2 + 0.4); holder.add(l);
     scene.add(g); W.solids.push(body);
     const hw = (face.x ? s.z : s.x) / 2, hd = (face.x ? s.x : s.z) / 2;
-    const collider = col(x - hw, z - hd, x + hw, z + hd);
-    const pk = { ...p, pos: new THREE.Vector3(x, 0, z), group: g, light: l, body, collider };
+    const collider = col(x - hw, z - hd, x + hw, z + hd, 'wall', null, y, y + H);
+    const pk = { ...p, pos: new THREE.Vector3(x, y, z), group: g, light: l, body, collider };
     W.perks.push(pk); return pk;
   };
 
@@ -312,23 +377,85 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
     W.perks.length = 0;
   };
 
-  W.addBlood = (x, z) => {
+  W.addBlood = (x, z, y = 0) => {
     const o = instance(('blood' + (1 + Math.floor(Math.random() * 3))) as ModelKey);
-    o.scale.setScalar(0.25 + Math.random() * 0.2); o.rotation.y = Math.random() * 6.28; o.position.set(x, 0.012 + W.blood.length * 0.0002, z);
+    o.scale.setScalar(0.25 + Math.random() * 0.2); o.rotation.y = Math.random() * 6.28; o.position.set(x, W.groundAt(x, z, y) + 0.012 + W.blood.length * 0.0002, z);
     scene.add(o); W.blood.push(o);
     if (W.blood.length > 30) scene.remove(W.blood.shift()!);
   };
 
+  /** Rooms linked by open doors and stairs open together. */
+  const spreadOpen = () => {
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const d of W.doors) if (d.open && W.room(d.a).open !== W.room(d.b).open) { W.room(d.a).open = W.room(d.b).open = true; grew = true; }
+    }
+  };
   W.openDoor = door => {
     door.open = true; door.collider.active = false;
     const i = W.solids.indexOf(door.panel); if (i >= 0) W.solids.splice(i, 1);
     W.room(door.a).open = true; W.room(door.b).open = true;
+    spreadOpen();
   };
+  for (const o of map.objects) if (o.kind === 'stairs') buildStairs(o);
+  spreadOpen();
+
+  /** A flight of stairs: steps on a solid block, side walls with a handrail, a railing round the hole upstairs, and a gate when it has a price. */
+  function buildStairs(o: Extract<MapData['objects'][number], { kind: 'stairs' }>) {
+    const g = stairsGeom(o), { lower, upper } = stairsRooms(map, o);
+    if (!lower || !upper) return; // the validator rules this out
+    const y0 = floorY(g.floor), [dx, dz] = g.dir, L = STAIRS.length, Wd = STAIRS.width, steps = 16;
+    const look = THEME_LOOK[lower.theme];
+    const stepMat = new THREE.MeshLambertMaterial({ map: repeatTex(look.floor, 0.6, 0.6), color: look.floorTint ?? 0xffffff });
+    const sideMat2 = new THREE.MeshLambertMaterial({ map: A.tex.wallOut, color: 0x9a9a9a });
+    const railMat = new THREE.MeshLambertMaterial({ color: 0x2b2b2b });
+    const at = (k: number, side: number, y: number) => new THREE.Vector3(o.at[0] + dx * k - dz * side, y, o.at[1] + dz * k + dx * side);
+    const blockAt = (k0: number, k1: number, s0: number, s1: number, ya: number, yb: number, mat: THREE.Material, solid = true) => {
+      const a = at(k0, s0, ya), b = at(k1, s1, yb);
+      const geo = new THREE.BoxGeometry(Math.abs(b.x - a.x), yb - ya, Math.abs(b.z - a.z));
+      const m = outlined(geo, mat); m.position.set((a.x + b.x) / 2, (ya + yb) / 2, (a.z + b.z) / 2); scene.add(m);
+      if (solid) W.solids.push(m);
+      return m;
+    };
+    // steps, each a block down to the floor
+    for (let i = 0; i < steps; i++) blockAt(-L / 2 + i * L / steps, -L / 2 + (i + 1) * L / steps, -Wd / 2, Wd / 2, y0, y0 + (i + 1) * FLOOR_H / steps, stepMat);
+    // low walls along both sides (from the floor below to a handrail above the floor upstairs), seen as one piece
+    const top = y0 + FLOOR_H + 1.0, t = 0.1;
+    for (const sd of [-1, 1]) {
+      blockAt(-L / 2, L / 2, sd * (Wd / 2), sd * (Wd / 2 + t), y0, y0 + FLOOR_H, sideMat2);
+      blockAt(-L / 2, L / 2, sd * (Wd / 2), sd * (Wd / 2 + t), y0 + FLOOR_H, top, railMat, false);
+      const a = at(-L / 2, sd * (Wd / 2 + t / 2), 0), b = at(L / 2, sd * (Wd / 2 + t / 2), 0);
+      col(a.x - t, a.z - t, b.x + t, b.z + t, 'wall', null, y0, top);
+    }
+    // railing across the low end upstairs; downstairs, the back of the top steps blocks the way
+    blockAt(-L / 2 - t, -L / 2, -Wd / 2 - t, Wd / 2 + t, y0 + FLOOR_H, top, railMat, false);
+    { const a = at(-L / 2 - t / 2, -Wd / 2 - t, 0), b = at(-L / 2 - t / 2, Wd / 2 + t, 0); col(a.x - t, a.z - t, b.x + t, b.z + t, 'wall', null, y0 + FLOOR_H - 0.3, top); }
+    { const a = at(L / 2 - 0.05, -Wd / 2, 0), b = at(L / 2, Wd / 2, 0); col(a.x, a.z, b.x, b.z, 'wall', null, y0, y0 + FLOOR_H - 0.6); }
+
+    const foot = new THREE.Vector3(g.foot[0], y0, g.foot[1]), head = new THREE.Vector3(g.head[0], y0 + FLOOR_H, g.head[1]);
+    const s: Stairs = {
+      rect: g.rect, floor: g.floor, base: y0, dir: g.dir, low: g.low, foot, head, lower: lower.id, upper: upper.id, door: null as unknown as Door,
+      heightAt: (x, z) => y0 + Math.max(0, Math.min(1, ((x - g.low[0]) * dx + (z - g.low[1]) * dz) / L)) * FLOOR_H,
+    };
+    // gate at the foot: a door (bought like the others) linking the two rooms; free stairs are an open one
+    const cost = o.cost ?? 0, center = new THREE.Vector3(g.low[0], y0, g.low[1]);
+    const mesh = new THREE.Group(); mesh.position.copy(center); scene.add(mesh);
+    const panel = outlined(new THREE.BoxGeometry(dx ? 0.2 : Wd, 2.6, dx ? Wd : 0.2), new THREE.MeshLambertMaterial({ map: repeatTex('door', 2, 1) }));
+    panel.position.y = 1.3; mesh.add(panel);
+    const a = at(-L / 2 - 0.15, -Wd / 2, 0), b = at(-L / 2 + 0.05, Wd / 2, 0);
+    const door: Door = { mesh, panel, center, cost, open: false, a: lower.id, b: upper.id, side: { [lower.id]: foot, [upper.id]: head }, stairs: s,
+      collider: col(a.x, a.z, b.x, b.z, 'door', null, y0, y0 + 2.6) };
+    door.collider.ref = door;
+    if (cost > 0) W.solids.push(panel);
+    else { door.open = true; door.collider.active = false; mesh.visible = false; }
+    s.door = door; W.doors.push(door); W.stairs.push(s);
+    W.stairBlocks.push({ minX: g.rect[0], minZ: g.rect[1], maxX: g.rect[2], maxZ: g.rect[3], y0: y0 - 0.5, y1: y0 + FLOOR_H, type: 'stairs', active: true });
+  }
 
   W.update = (dt, t) => {
     for (const d of W.doors) if (d.open && d.mesh.visible) {
       d.mesh.position.y -= dt * 2.2;
-      if (d.mesh.position.y < -2.7) d.mesh.visible = false;
+      if (d.mesh.position.y < d.center.y - 2.7) d.mesh.visible = false;
     }
     for (const p of W.perks) p.light.intensity = 5 + Math.sin(t * 3 + p.pos.x) * 1.5;
     for (const L of W.lights) {

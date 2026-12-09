@@ -61,7 +61,7 @@ describe('validation', () => {
   it('rejects what is not a map', () => {
     expect(checkMapText('{').errors).toEqual(['This file is not valid JSON']);
     expect(errs({ hello: 1 })).toMatch(/Not a Kinoxd map/);
-    expect(errs({ ...blankMap(), version: 2 })).toMatch(/Unsupported map version/);
+    expect(errs({ ...blankMap(), version: 3 })).toMatch(/Unsupported map version/);
     expect(errs({ ...blankMap(), id: 'Bad Id' })).toMatch(/id/);
   });
 
@@ -104,5 +104,58 @@ describe('validation', () => {
     expect(checkMap({ ...m, objects: [...m.objects, { kind: 'wallbuy', weapon: 'smg', at: [-6, 2], facing: 'E' }] }).errors).toEqual([]);
     expect(errs({ ...m, objects: [...m.objects, { kind: 'wallbuy', weapon: 'smg', at: [-6, 2], facing: 'W' }] })).toMatch(/face into a room/);
     expect(errs({ ...m, objects: [...m.objects, { kind: 'wallbuy', weapon: 'smg', at: [0, -6], facing: 'S' }] })).toMatch(/in front of a window/);
+  });
+});
+
+describe('floors and stairs', () => {
+  const errs = (m: unknown) => checkMap(m).errors.join(' | ');
+  /** The blank map with a room over it upstairs and stairs climbing east to it. */
+  const twoFloors = (): MapData => {
+    const m = blankMap();
+    m.rooms.push({ id: 'B', name: 'Loft', rect: [-6, -6, 6, 6], theme: 'office', floor: 1 });
+    m.objects.push({ kind: 'stairs', at: [0, -3], facing: 'E' });
+    return m;
+  };
+
+  it('reads version 1 maps as ground-floor maps', () => {
+    const out = checkMap({ ...blankMap(), version: 1 }).map!;
+    expect(out.version).toBe(2);
+    expect(out.rooms.every(r => r.floor === undefined)).toBe(true);
+  });
+
+  it('accepts a room upstairs reached by stairs, over a room downstairs', () => {
+    const m = twoFloors();
+    expect(checkMap(m).errors).toEqual([]);
+    const { pieces } = computeWalls(m);
+    expect(pieces.filter(p => p.floor === 1)).toHaveLength(4);
+    expect([...reachableRooms(m, pieces)].sort()).toEqual(['A', 'B']);
+    // things upstairs keep their floor
+    m.objects.push({ kind: 'perk', perk: 'quick', at: [-4, 4], floor: 1 });
+    expect(checkMap(m).map!.objects.at(-1)).toMatchObject({ kind: 'perk', floor: 1 });
+  });
+
+  it('needs stairs to reach a room upstairs, and a room above the stairs', () => {
+    const m = twoFloors();
+    expect(errs({ ...m, objects: m.objects.filter(o => o.kind !== 'stairs') })).toMatch(/Loft" cannot be reached: .* or stairs/);
+    expect(errs({ ...m, rooms: m.rooms.filter(r => r.id !== 'B') })).toMatch(/must climb into a room on the 1st floor/);
+    const half = twoFloors(); half.rooms[1].rect = [-6, -6, 1, 6];
+    expect(errs(half)).toMatch(/must climb into a room/);
+    expect(errs({ ...m, objects: m.objects.map(o => o.kind === 'stairs' ? { ...o, floor: 2 } : o) })).toMatch(/past the top floor|stand inside a room/);
+  });
+
+  it('keeps windows, spawns and start rooms on the ground floor', () => {
+    const m = twoFloors();
+    expect(errs({ ...m, openings: [...m.openings, { type: 'window', at: [6, 0], width: 2, floor: 1 }] })).toMatch(/windows go on the ground floor/);
+    expect(errs({ ...m, objects: [...m.objects, { kind: 'spawn', at: [0, 3], floor: 1 }] })).toMatch(/spawns go on the ground floor/);
+    expect(errs({ ...m, rooms: m.rooms.map(r => r.id === 'B' ? { ...r, start: true } : r) })).toMatch(/upstairs: start rooms/);
+  });
+
+  it('keeps machines out of the stairwell', () => {
+    const m = twoFloors();
+    expect(errs({ ...m, objects: [...m.objects, { kind: 'perk', perk: 'quick', at: [0, -3], floor: 1 }] })).toMatch(/in a stairwell/);
+  });
+
+  it('rejects floors that do not exist', () => {
+    expect(errs({ ...blankMap(), rooms: blankMap().rooms.map(r => ({ ...r, floor: 5 })) })).toMatch(/floor/);
   });
 });

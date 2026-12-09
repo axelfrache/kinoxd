@@ -216,6 +216,9 @@ kbd{font-family:'Saira Condensed';font-weight:700;font-size:13px;color:var(--gol
 .edTools button.on{color:#0b0e15;background:#f2efe6}
 .edTools kbd{font-family:inherit;font-size:11px;opacity:.55;border:1px solid currentColor;padding:0 4px;min-width:0;width:auto;background:none;color:inherit;flex:none;text-align:center}
 .edToolOpts select{width:100%;margin-top:8px}
+.edFloors{display:flex;flex-direction:column;gap:2px;padding-bottom:8px;margin-bottom:6px;border-bottom:1px solid rgba(242,239,230,.14)}
+.edFloors button small{font-size:11px;opacity:.6}
+.edFloors button.on{background:#e8b04a;color:#0b0e15}
 .mapEditor select,.mapEditor input[type=number],.mapEditor input:not([type]){font-family:'Saira Condensed';font-size:14px;background:rgba(0,0,0,.45);color:#f2efe6;border:1px solid rgba(242,239,230,.2);padding:4px 6px;outline:none;min-width:0;user-select:text}
 .mapEditor select:focus,.mapEditor input:focus{border-color:#e8b04a}
 .edCanvas{grid-area:canvas;width:100%;height:100%;display:block;background:#1a1f2a;cursor:crosshair;touch-action:none}
@@ -250,6 +253,10 @@ kbd{font-family:'Saira Condensed';font-weight:700;font-size:13px;color:var(--gol
 .obj .link{stroke:rgba(255,59,47,.6);stroke-width:1;stroke-dasharray:3 3}
 .obj .switch{fill:#d8342a}
 .obj .switch.sel{stroke:#fff;stroke-width:2.5}
+.obj.stairs rect{fill:rgba(200,190,170,.55)}
+.obj.stairs line{stroke:rgba(11,14,21,.55);stroke-width:1}
+.edCanvas .ghostRoom{fill:none;stroke:rgba(242,239,230,.35);stroke-width:1.5;stroke-dasharray:5 4;pointer-events:none}
+.edCanvas .well rect{fill:rgba(0,0,0,.45);stroke:#e8b04a;stroke-width:1.5;stroke-dasharray:4 3}
 .edCanvas .handle{fill:#e8b04a;stroke:#0b0e15;stroke-width:1}
 .edCanvas .newRoom{fill:rgba(232,176,74,.2);stroke:#e8b04a;stroke-width:2;stroke-dasharray:6 4}
 .edSide{grid-area:side;display:flex;flex-direction:column;gap:12px;padding:10px 12px;border-left:1px solid rgba(242,239,230,.14);background:#11151e;overflow-y:auto}
