@@ -38,6 +38,25 @@ export const MODELS = {
   papCrate: 'SciFi/Prop_Crate.gltf', papChest: 'SciFi/Prop_Chest.gltf', papBarrel: 'SciFi/Prop_Barrel2_Closed.gltf', papTube: 'SciFi/Prop_HealthPack_Tube.gltf',
   // perk machines: "Vending Machine" by J-Toastie (CC-BY, Poly Pizza)
   vending: 'Environment/glTF/VendingMachine.glb',
+  // manor furnishings: Quaternius' Fantasy Props MegaKit (CC0), colour maps cut to 512 px
+  bookcase: 'Fantasy/Bookcase_2.gltf', tableLarge: 'Fantasy/Table_Large.gltf', chair: 'Fantasy/Chair_1.gltf', bench: 'Fantasy/Bench.gltf',
+  bookStand: 'Fantasy/BookStand.gltf', books1: 'Fantasy/Book_Stack_1.gltf', books2: 'Fantasy/Book_Stack_2.gltf', candleStand: 'Fantasy/CandleStick_Stand.gltf',
+  candles3: 'Fantasy/CandleStick_Triple.gltf', chandelier: 'Fantasy/Chandelier.gltf', chestWood: 'Fantasy/Chest_Wood.gltf', cabinet: 'Fantasy/Cabinet.gltf',
+  bed: 'Fantasy/Bed_Twin1.gltf', nightstand: 'Fantasy/Nightstand_Shelf.gltf', banner1: 'Fantasy/Banner_1.gltf', banner2: 'Fantasy/Banner_2.gltf',
+  shield: 'Fantasy/Shield_Wooden.gltf', weaponStand: 'Fantasy/WeaponStand.gltf', wallLantern: 'Fantasy/Lantern_Wall.gltf', vase1: 'Fantasy/Vase_2.gltf',
+  vase2: 'Fantasy/Vase_4.gltf', vaseBroken: 'Fantasy/Vase_Rubble_Medium.gltf', cauldron: 'Fantasy/Cauldron.gltf', pot: 'Fantasy/Pot_1_Lid.gltf',
+  barrelApples: 'Fantasy/Barrel_Apples.gltf', crateCarrots: 'Fantasy/FarmCrate_Carrot.gltf', shelfBottles: 'Fantasy/Shelf_Small_Bottles.gltf', shelfArch: 'Fantasy/Shelf_Arch.gltf',
+  workbench: 'Fantasy/Workbench.gltf', stool: 'Fantasy/Stool.gltf', bucket: 'Fantasy/Bucket_Wooden_1.gltf', bookRow1: 'Fantasy/BookGroup_Medium_1.gltf', bookRow2: 'Fantasy/BookGroup_Medium_2.gltf', bookRow3: 'Fantasy/BookGroup_Medium_3.gltf', cage: 'Fantasy/Cage_Small.gltf',
+  potion: 'Fantasy/Potion_1.gltf', plate: 'Fantasy/Table_Plate.gltf', mug: 'Fantasy/Mug.gltf',
+  // KayKit Halloween Bits by Kay Lousberg (CC0)
+  skull: 'Halloween/skull.gltf', skullCandle: 'Halloween/skull_candle.gltf', candlesMelted: 'Halloween/candle_triple.gltf', coffin: 'Halloween/coffin_decorated.gltf',
+  jackOLantern: 'Halloween/pumpkin_orange_jackolantern.gltf', ribcage: 'Halloween/ribcage.gltf', bone: 'Halloween/bone_A.gltf', deadTree: 'Halloween/tree_dead_large.gltf',
+  plaqueCandles: 'Halloween/plaque_candles.gltf',
+  // Kenney Graveyard Kit and Furniture Kit (CC0)
+  crypt: 'Graveyard/crypt.glb', coffinOld: 'Graveyard/coffin-old.glb', shovel: 'Graveyard/shovel-dirt.glb', fireBasket: 'Graveyard/fire-basket.glb',
+  urn: 'Graveyard/urn-round.glb', rocks: 'Graveyard/rocks-tall.glb', pine: 'Graveyard/pine-crooked.glb', benchOld: 'Graveyard/bench-damaged.glb',
+  obelisk: 'Graveyard/pillar-obelisk.glb',
+  rug: 'Furniture/rugRectangle.glb', rugRound: 'Furniture/rugRound.glb',
   truckA: 'Vehicles/glTF/Vehicle_Truck_Armored.gltf', pickupA: 'Vehicles/glTF/Vehicle_Pickup_Armored.gltf', sportsCar: 'Vehicles/glTF/Vehicle_Sports.gltf',
 } as const;
 const TEXTURES = {
@@ -47,6 +66,10 @@ const TEXTURES = {
 } as const;
 
 export type ModelKey = keyof typeof MODELS;
+/** Colour multiplied into a model's materials once loaded. */
+const TINTS: Partial<Record<ModelKey, number>> = { rug: 0xa8343a, rugRound: 0xa8343a, pine: 0x5a6656 };
+/** Models whose pivot is off to one side (banners hang from a corner, rugs start at one): props centre them on their spot. */
+export const RECENTER: ReadonlySet<ModelKey> = new Set<ModelKey>(['banner1', 'banner2', 'rug', 'rugRound']);
 /** Textures from the Kenney pack, plus the ones drawn at load time (themeTextures.ts). */
 export type TexKey = keyof typeof TEXTURES | ProcTexKey;
 export interface LoadedModel { scene: THREE.Object3D; clips: THREE.AnimationClip[]; skinned: boolean }
@@ -107,6 +130,8 @@ export async function loadAll(onProgress?: (p: number) => void) {
   await Promise.all([
     ...keys.map(k => loader.loadAsync(U + MODELS[k]).then(g => {
       prepMaterials(g.scene);
+      const tint = TINTS[k];
+      if (tint) g.scene.traverse(o => { const m = (o as THREE.Mesh).material as THREE.MeshLambertMaterial | undefined; if ((o as THREE.Mesh).isMesh && m) m.color.multiply(new THREE.Color(tint)); });
       const skinned = !!g.animations.length;
       if (!/^(blood|street)/.test(k)) addOutline(g.scene, k.startsWith('z') || k === 'dog' ? 0.012 : k === 'vending' ? 0.00035 : 0.018); // the vending meshes are scaled ×80 in the file
       A.models[k] = { scene: g.scene, clips: g.animations, skinned };

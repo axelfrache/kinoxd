@@ -11,3 +11,7 @@ All third-party assets are used under their respective licenses.
 | [Sci-Fi Essentials Kit](https://quaternius.com/packs/scifiessentialskit.html) (free version) | Quaternius | CC0 1.0 (see `frontend/public/uploads/SciFi/License.txt`) | Overclock machine (crate, animated chest, barrels, tubes) and wonder weapon models (pistol, rifle, sniper) |
 | [Kenney textures](https://kenney.nl) | Kenney | CC0 1.0 (see `frontend/public/uploads/License.txt`) | Wall and floor textures |
 | [Kenney Skyboxes](https://kenney.nl) | Kenney | CC0 1.0 (see `frontend/public/uploads/Sky/License.txt`) | Night sky panorama (`skybox-night`, re-encoded as JPEG) |
+| [Fantasy Props MegaKit](https://quaternius.com) (standard version) | Quaternius | CC0 1.0 (see `frontend/public/uploads/Fantasy/License.txt`) | Manor furnishings: bookcases, tables, beds, banners, chandelier, kitchen props (colour maps cut to 512 px, other maps dropped) |
+| [Halloween Bits](https://kaylousberg.com) (free version) | Kay Lousberg (KayKit) | CC0 1.0 (see `frontend/public/uploads/Halloween/License.txt`) | Jack-o'-lanterns, skulls, candles, coffin |
+| [Graveyard Kit](https://kenney.nl/assets/graveyard-kit) | Kenney | CC0 1.0 (see `frontend/public/uploads/Graveyard/License.txt`) | Crypt, obelisks, open grave, crooked pines on the estate grounds |
+| [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 (see `frontend/public/uploads/Furniture/License.txt`) | Rugs (tinted red) |

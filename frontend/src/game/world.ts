@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { A, instance, INK, type ModelKey, type TexKey } from './assets';
+import { A, instance, INK, RECENTER, type ModelKey, type TexKey } from './assets';
 import type { WeaponDef } from './weapons';
 import { buildExterior, groundTexture } from './exterior';
 import { buildGrounds } from './grounds';
@@ -337,7 +337,12 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
 
   // props
   const prop = (key: ModelKey, x: number, z: number, ry = 0, size: number | null = null, collide = true, y = 0) => {
-    const o = instance(key); if (size) { const b = new THREE.Box3().setFromObject(o), s = new THREE.Vector3(); b.getSize(s); o.scale.multiplyScalar(size / Math.max(s.x, s.z)); }
+    let o = instance(key);
+    if (RECENTER.has(key)) {
+      const c = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()), g = new THREE.Group();
+      o.position.set(-c.x, 0, -c.z); g.add(o); o = g;
+    }
+    if (size) { const b = new THREE.Box3().setFromObject(o), s = new THREE.Vector3(); b.getSize(s); o.scale.multiplyScalar(size / Math.max(s.x, s.z)); }
     o.rotation.y = ry; o.position.set(x, y, z); scene.add(o);
     if (collide) {
       o.updateMatrixWorld(true);
@@ -352,7 +357,7 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
   for (const o of map.objects) if (o.kind === 'prop') prop(o.model as ModelKey, o.at[0], o.at[1], o.rot ?? 0, o.size ?? null, o.collide ?? true, floorY(floorOf(o)) + (o.y ?? 0));
 
   // night street around the compound (decor only)
-  const exterior = map.exterior === 'street' ? buildExterior(scene, prop) : map.exterior === 'grounds' ? buildGrounds(scene, map, W.windows) : { update() {} };
+  const exterior = map.exterior === 'street' ? buildExterior(scene, prop) : map.exterior === 'grounds' ? buildGrounds(scene, map, W.windows, prop) : { update() {} };
 
   // mystery box spot (a map always has one: the validator makes sure of it)
   const bo = map.objects.find(o => o.kind === 'box') ?? { kind: 'box' as const, at: [0, 0] as Vec2, facing: 'S' as const };
