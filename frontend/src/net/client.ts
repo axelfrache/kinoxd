@@ -1,13 +1,14 @@
-import type { ClientMsg, GameMsg, Mode, PlayerInfo, ServerMsg } from './protocol';
+import type { ClientMsg, GameMsg, MapRef, Mode, PlayerInfo, ServerMsg } from './protocol';
 
 export type LobbyStatus = 'idle' | 'connecting' | 'lobby' | 'started' | 'error';
 export interface LobbyState {
-  status: LobbyStatus; code: string; you: number; host: number; mode: Mode; players: PlayerInfo[]; error: string;
+  status: LobbyStatus; code: string; you: number; host: number; mode: Mode; map: MapRef | null; players: PlayerInfo[]; error: string;
 }
 
 const ERRORS: Record<string, string> = {
   not_found: 'No room with that code', full: 'This room is full (4 players)', started: 'This game has already started',
   not_host: 'Only the host can start', bad_request: 'Invalid request', connection: 'Cannot reach the game server',
+  map_unknown: 'This server does not offer that map', map_forbidden: 'This server does not allow custom maps',
 };
 
 /** Same origin `/ws` (served by the Node server in production, proxied by Vite in development) unless VITE_WS_URL is set. */
@@ -19,9 +20,9 @@ export function serverUrl() {
 
 /** WebSocket connection to the lobby / relay server. */
 export class NetClient {
-  state: LobbyState = { status: 'idle', code: '', you: 0, host: 0, mode: 'classic', players: [], error: '' };
+  state: LobbyState = { status: 'idle', code: '', you: 0, host: 0, mode: 'classic', map: null, players: [], error: '' };
   onChange?: (s: LobbyState) => void;
-  onStarted?: (mode: Mode) => void;
+  onStarted?: (mode: Mode, map: MapRef) => void;
   onMessage?: (from: number, d: GameMsg) => void;
   onClosed?: (reason: string) => void;
   /** Membership changes (someone joined or left), also during the game. */
@@ -52,9 +53,9 @@ export class NetClient {
 
   private receive(m: ServerMsg) {
     switch (m.t) {
-      case 'joined': this.set({ status: 'lobby', code: m.code, you: m.you, host: m.host, mode: m.mode, players: m.players, error: '' }); break;
+      case 'joined': this.set({ status: 'lobby', code: m.code, you: m.you, host: m.host, mode: m.mode, map: m.map, players: m.players, error: '' }); break;
       case 'players': this.set({ host: m.host, players: m.players }); this.onPlayers?.(m.players); break;
-      case 'started': this.set({ status: 'started', mode: m.mode }); this.onStarted?.(m.mode); break;
+      case 'started': this.set({ status: 'started', mode: m.mode, map: m.map }); this.onStarted?.(m.mode, m.map); break;
       case 'msg': this.onMessage?.(m.from, m.d); break;
       case 'error': this.set({ status: this.state.status === 'connecting' ? 'error' : this.state.status, error: ERRORS[m.reason] ?? m.reason }); break;
       case 'closed': this.onClosed?.(m.reason); break;
@@ -63,13 +64,13 @@ export class NetClient {
 
   private raw(m: ClientMsg) { if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); }
 
-  async create(name: string, mode: Mode) { await this.connect(); this.raw({ t: 'create', name, mode }); }
+  async create(name: string, mode: Mode, map?: MapRef) { await this.connect(); this.raw({ t: 'create', name, mode, map }); }
   async join(code: string, name: string) { await this.connect(); this.raw({ t: 'join', code, name }); }
   start() { this.raw({ t: 'start' }); }
   send(to: 'all' | 'host' | number, d: GameMsg) { this.raw({ t: 'send', to, d }); }
   leave() {
     this.raw({ t: 'leave' });
     const ws = this.ws; this.ws = null; ws?.close();
-    this.set({ status: 'idle', code: '', you: 0, host: 0, players: [], error: '' });
+    this.set({ status: 'idle', code: '', you: 0, host: 0, map: null, players: [], error: '' });
   }
 }

@@ -8,7 +8,7 @@ type Prop = (key: ModelKey, x: number, z: number, ry?: number, size?: number | n
  * (no colliders). Keep the ground in front of each window clear: zombies spawn 5-9 m out from it and walk
  * straight to it.
  */
-export function buildExterior(scene: THREE.Scene, prop: Prop) {
+export function buildExterior(scene: THREE.Object3D, prop: Prop) {
   const rand = seeded(7);
   const updaters: ((dt: number, t: number) => void)[] = [];
 
@@ -132,7 +132,7 @@ function seeded(seed: number) {
 }
 
 /** Silhouettes of dark buildings with a few lit windows, outside the fog, between the streets and the sky dome. */
-function buildSkyline(scene: THREE.Scene, rand: () => number) {
+function buildSkyline(scene: THREE.Object3D, rand: () => number) {
   const facades = [0, 1, 2].map(i => windowsTexture(rand, i));
   const roof = new THREE.MeshBasicMaterial({ color: 0x080a12, fog: false });
   const cx = 4, cz = 10;
