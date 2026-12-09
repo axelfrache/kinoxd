@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { makeProcTextures, type ProcTexKey } from './themeTextures';
 
 const loader = new GLTFLoader(), texLoader = new THREE.TextureLoader();
 const U = import.meta.env.BASE_URL + 'uploads/', T = U + 'kenney_retro-textures-liminal_1.1/PNG/';
@@ -46,7 +47,8 @@ const TEXTURES = {
 } as const;
 
 export type ModelKey = keyof typeof MODELS;
-export type TexKey = keyof typeof TEXTURES;
+/** Textures from the Kenney pack, plus the ones drawn at load time (themeTextures.ts). */
+export type TexKey = keyof typeof TEXTURES | ProcTexKey;
 export interface LoadedModel { scene: THREE.Object3D; clips: THREE.AnimationClip[]; skinned: boolean }
 
 export const A: { models: Partial<Record<ModelKey, LoadedModel>>; tex: Record<TexKey, THREE.Texture>; sky: THREE.Texture | null } = {
@@ -99,8 +101,9 @@ function prepMaterials(root: THREE.Object3D) {
 }
 
 export async function loadAll(onProgress?: (p: number) => void) {
-  const keys = Object.keys(MODELS) as ModelKey[], tkeys = Object.keys(TEXTURES) as TexKey[], total = keys.length + tkeys.length + 1;
+  const keys = Object.keys(MODELS) as ModelKey[], tkeys = Object.keys(TEXTURES) as (keyof typeof TEXTURES)[], total = keys.length + tkeys.length + 1;
   let done = 0; const tick = () => onProgress && onProgress(++done / total);
+  Object.assign(A.tex, makeProcTextures());
   await Promise.all([
     ...keys.map(k => loader.loadAsync(U + MODELS[k]).then(g => {
       prepMaterials(g.scene);

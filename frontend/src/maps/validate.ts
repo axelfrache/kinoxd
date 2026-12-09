@@ -120,7 +120,7 @@ function parse(v: unknown): MapData {
   if (!MAP_ID_RE.test(id)) throw new Bad('id: lowercase letters, digits and dashes only');
   const m: MapData = {
     format: MAP_FORMAT, version: MAP_VERSION, id, name: str(v.name, 'name', LIMITS.nameLen).trim() || id,
-    exterior: oneOf(v.exterior ?? 'none', ['street', 'none'] as const, 'exterior'),
+    exterior: oneOf(v.exterior ?? 'none', ['street', 'grounds', 'none'] as const, 'exterior'),
     rooms: arr(v.rooms, 'rooms', LIMITS.rooms).map(room),
     openings: arr(v.openings ?? [], 'openings', LIMITS.openings).map(opening),
     objects: arr(v.objects ?? [], 'objects', LIMITS.objects).map(object),

@@ -22,12 +22,14 @@ export const FACING_VEC: Record<Facing, Vec2> = { N: [0, -1], E: [1, 0], S: [0, 
 /** Yaw (rotation about Y) of a model built facing +Z once turned to `f`. */
 export const facingYaw = (f: Facing) => Math.atan2(FACING_VEC[f][0], FACING_VEC[f][1]);
 
-export type Theme = 'bunker' | 'warehouse' | 'office' | 'concrete';
+export type Theme = 'bunker' | 'warehouse' | 'office' | 'concrete' | 'manor' | 'stone';
 export const THEMES: Record<Theme, { label: string; color: string }> = {
   bunker: { label: 'Bunker', color: '#8a7a52' },
   warehouse: { label: 'Warehouse', color: '#4f6a80' },
   office: { label: 'Office', color: '#7d7258' },
   concrete: { label: 'Concrete', color: '#6b6b6b' },
+  manor: { label: 'Manor', color: '#7a3a2e' },
+  stone: { label: 'Stone', color: '#7f786a' },
 };
 
 /** Interior of a room: [minX, minZ, maxX, maxZ], i.e. the centre lines of its walls. */
@@ -78,7 +80,7 @@ export interface MapData {
   format: typeof MAP_FORMAT; version: typeof MAP_VERSION;
   id: string; name: string; author?: string;
   /** Decor outside: the night street (made for the Bunker layout) or nothing but the ground. */
-  exterior?: 'street' | 'none';
+  exterior?: 'street' | 'grounds' | 'none';
   rooms: MapRoom[]; openings: MapOpening[]; objects: MapObject[];
 }
 
