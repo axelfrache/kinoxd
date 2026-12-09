@@ -245,18 +245,6 @@ export function buildViewModel(def: WeaponDef) {
   return g;
 }
 
-export function buildKnife() {
-  const g = new THREE.Group();
-  const k = instance('knife'); k.rotation.y = Math.PI;
-  const w = new THREE.Group(); w.add(k);
-  const b = new THREE.Box3().setFromObject(w), s = new THREE.Vector3(); b.getSize(s);
-  k.scale.multiplyScalar(0.32 / s.z);
-  g.add(w);
-  const sl = outlined(new THREE.BoxGeometry(0.1, 0.1, 0.45), mat(SLEEVE)); sl.position.set(0.02, -0.04, 0.26); g.add(sl);
-  const hd = outlined(new THREE.BoxGeometry(0.08, 0.08, 0.1), mat(SKIN)); hd.position.set(0, 0, 0.02); g.add(hd);
-  return g;
-}
-
 export function buildGrenadeHand() {
   const g = new THREE.Group();
   const n = outlined(new THREE.IcosahedronGeometry(0.05, 1), mat(0x3d4a2a)); g.add(n);

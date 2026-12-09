@@ -57,6 +57,7 @@ export type GameMsg =
   | { k: 'revive' }
   // cosmetic: other players' shots and explosions
   | { k: 'shot'; s: string }
+  | { k: 'knife' }
   | { k: 'boom'; p: Vec3; r: number; c: number; small: boolean }
   // host → all: everyone is down, the game is over
   | { k: 'over' };

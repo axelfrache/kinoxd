@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { cloneSkinned, loadCharacters, type LoadedModel } from './assets';
+import { cloneSkinned, instance, loadCharacters, type LoadedModel } from './assets';
 import type { PeerSnap } from '../net/protocol';
 import { WEAPONS, heldModel, papDef } from './weapons';
 
@@ -9,13 +9,25 @@ const PROPS = ['Axe', 'Guitar', 'Knife', 'Pistol', 'Rifle', 'Shotgun', 'SMG', 'S
 const HEIGHT = 1.8;
 const STATE_COLOR = ['#f2efe6', '#ffb347', '#ff5a4a'];
 const MAX_AIM_PITCH = 0.7;
+/** A teammate's knife slash: how long the Slash clip plays and the knife shows. */
+const SLASH_T = 0.4;
 const _aim = new THREE.Quaternion(), _hand = new THREE.Quaternion(), _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 export interface Avatar {
   id: number; name: string; root: THREE.Group; mixer: THREE.AnimationMixer;
   acts: Record<string, THREE.AnimationAction>; cur: string; hand: THREE.Group; held: THREE.Object3D | null; heldKey: string;
+  knife: THREE.Object3D; knifeT: number;
   label: THREE.Sprite; labelCtx: CanvasRenderingContext2D; labelTex: THREE.CanvasTexture;
   target: THREE.Vector3; yaw: number; pitch: number; snap: PeerSnap | null; shownState: number;
+}
+
+/** The knife in an avatar's hand: grip at the origin, blade toward -Z like the held guns, a bit oversized like them. */
+function avatarKnife() {
+  // Knife.gltf: handle around z = -0.03, blade toward +z, 0.82 long
+  const k = instance('knife'), s = 0.42 / 0.82;
+  k.scale.setScalar(s); k.rotation.y = Math.PI; k.position.z = -0.03 * s;
+  const g = new THREE.Group(); g.add(k); g.visible = false;
+  return g;
 }
 
 function drawLabel(a: Pick<Avatar, 'labelCtx' | 'labelTex' | 'name'>, state: number) {
@@ -69,6 +81,8 @@ export class Avatars {
     const mixer = new THREE.AnimationMixer(body), acts: Record<string, THREE.AnimationAction> = {};
     for (const c of model.clips) acts[c.name] = mixer.clipAction(c);
     if (acts.Death) { acts.Death.setLoop(THREE.LoopOnce, 1); acts.Death.clampWhenFinished = true; }
+    if (acts.Slash) { acts.Slash.setLoop(THREE.LoopOnce, 1); acts.Slash.clampWhenFinished = true; acts.Slash.timeScale = acts.Slash.getClip().duration / SLASH_T; }
+    const knife = avatarKnife(); hand.add(knife);
 
     const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 64;
     const labelCtx = canvas.getContext('2d')!, labelTex = new THREE.CanvasTexture(canvas);
@@ -76,7 +90,7 @@ export class Avatars {
     const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex, depthWrite: false, transparent: true }));
     label.scale.set(2.0, 0.25, 1); label.position.y = HEIGHT + 0.35; root.add(label);
 
-    const a: Avatar = { id, name, root, mixer, acts, cur: '', hand, held: null, heldKey: '', label, labelCtx, labelTex,
+    const a: Avatar = { id, name, root, mixer, acts, cur: '', hand, held: null, heldKey: '', knife, knifeT: 0, label, labelCtx, labelTex,
       target: new THREE.Vector3(0, 0, 3), yaw: 0, pitch: 0, snap: null, shownState: 0 };
     drawLabel(a, 0);
     root.visible = false; // until the first state arrives
@@ -101,8 +115,15 @@ export class Avatars {
       a.held = base ? heldModel(s.l ? papDef(base, s.l) : base) : null;
       if (a.held) a.hand.add(a.held);
     }
-    if (a.held) a.held.visible = s.st === 0;
+    if (a.held) a.held.visible = s.st === 0 && a.knifeT <= 0;
     if (a.shownState !== s.st) { a.shownState = s.st; drawLabel(a, s.st); }
+  }
+
+  /** A teammate slashed with the knife: swing the arm, knife out instead of the gun. */
+  knife(id: number) {
+    const a = this.list.get(id); if (!a || a.snap?.st) return;
+    a.knifeT = SLASH_T;
+    if (a.cur === 'Slash') a.cur = ''; // restart a slash that is still playing
   }
 
   /** World position of an avatar's chest (sound origin for its shots). */
@@ -121,11 +142,12 @@ export class Avatars {
    * so the gun is turned to aim where the player looks (body yaw + view pitch) instead of following the bone.
    */
   private aim(a: Avatar) {
-    if (!a.held?.visible || !a.root.visible) return;
+    const o = a.knife.visible ? a.knife : a.held;
+    if (!o?.visible || !a.root.visible) return;
     a.hand.updateWorldMatrix(true, false);
     a.hand.getWorldQuaternion(_hand);
     _aim.setFromEuler(_euler.set(a.pitch, a.root.rotation.y - Math.PI, 0));
-    a.held.quaternion.copy(_hand.invert().multiply(_aim));
+    o.quaternion.copy(_hand.invert().multiply(_aim));
   }
 
   update(dt: number) {
@@ -136,7 +158,11 @@ export class Avatars {
         const p = a.root.position;
         if (p.distanceTo(a.target) > 4) p.copy(a.target); else p.lerp(a.target, k);
         let d = a.yaw + Math.PI - a.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); a.root.rotation.y += d * k;
-        this.play(a, s.st !== 0 ? 'Death' : s.a === 2 ? 'Run_Gun' : s.a === 1 ? 'Walk_Gun' : s.a === 3 ? 'Duck' : 'Idle_Gun');
+        a.knifeT = s.st !== 0 ? 0 : Math.max(0, a.knifeT - dt);
+        const slashing = a.knifeT > 0;
+        a.knife.visible = slashing; if (a.held) a.held.visible = s.st === 0 && !slashing;
+        const anim = s.st !== 0 ? 'Death' : slashing ? 'Slash' : s.a === 2 ? 'Run_Gun' : s.a === 1 ? 'Walk_Gun' : s.a === 3 ? 'Duck' : 'Idle_Gun';
+        this.play(a, anim, anim === 'Slash' || a.cur === 'Slash' ? 0.06 : 0.2); // the slash is too short for the usual blend
         a.label.visible = true;
       }
       a.mixer.update(dt);
