@@ -15,6 +15,8 @@ export class Player {
   alive = true; shake = 0; r = 0.35; punch = 0;
   slideT = 0; slideCd = 0; slideMax = 0.75; slideDir = new THREE.Vector3(); eye = 1.62; crouching = false;
   sens = 1; fast = false;
+  /** Touch joystick: x right, y forward, length 0-1 (0 when unused; the keys apply then). */
+  stick = { x: 0, y: 0 };
 
   constructor(camera: THREE.PerspectiveCamera) { this.cam = camera; }
 
@@ -31,7 +33,9 @@ export class Player {
   }
   update(dt: number, cols: Collider[], zombies: Zombie[]) {
     const k = this.keys;
-    const f = (k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0), s = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
+    const st = this.stick, stLen = Math.min(1, Math.hypot(st.x, st.y)), analog = stLen > 0.08;
+    const f = analog ? st.y : (k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0), s = analog ? st.x : (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
+    const amt = analog ? 0.25 + 0.75 * stLen : 1; // a half-pushed stick walks slower
     this.slideCd -= dt;
     const sliding = this.slideT > 0;
     this.crouching = !sliding && !!k.KeyC;
@@ -47,8 +51,8 @@ export class Player {
       const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
       const mx = fx * f + rx * s, mz = fz * f + rz * s; const ml = Math.hypot(mx, mz);
       this.moving = ml > 0 && this.alive;
-      if (this.moving) { this.pos.x += mx / ml * speed * dt; this.pos.z += mz / ml * speed * dt; }
-      if (this.moving && this.onGround) this.bob += dt * speed * 2.1;
+      if (this.moving) { this.pos.x += mx / ml * speed * amt * dt; this.pos.z += mz / ml * speed * amt * dt; }
+      if (this.moving && this.onGround) this.bob += dt * speed * amt * 2.1;
       if (k.Space && this.onGround && !this.crouching) { this.vy = 6.2; this.onGround = false; }
     }
     for (const z of zombies) {

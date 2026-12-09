@@ -20,8 +20,9 @@ function Banner({ hud }: P) {
 }
 
 function Prompt({ hud }: P) {
-  const html = useHud(hud, s => s.prompt);
-  return <div id="prompt" dangerouslySetInnerHTML={{ __html: html }} />;
+  const html = useHud(hud, s => s.prompt), touch = useHud(hud, s => s.touch);
+  // on a phone the USE button does what the F key does
+  return <div id="prompt" dangerouslySetInnerHTML={{ __html: touch ? html.replace('<b>F</b>', '<b>USE</b>') : html }} />;
 }
 
 function Edges({ hud }: P) {

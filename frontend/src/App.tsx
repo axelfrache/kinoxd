@@ -7,6 +7,8 @@ import { createHudStore } from './game/hudStore';
 import { Hud } from './ui/Hud';
 import { StartScreen, PauseMenu, GameOver, type LobbyActions, type MapPicker } from './ui/Overlays';
 import { MapEditor } from './ui/MapEditor';
+import { TouchControls } from './ui/TouchControls';
+import { useHud } from './game/hudStore';
 import { defaultOption, fetchMapsConfig, loadOption, mapOptions, OPEN_CONFIG, refFor, resolveRef } from './maps/catalog';
 import type { MapData } from './maps/format';
 
@@ -63,6 +65,10 @@ export default function App() {
   }, []);
   const testPlay = useCallback((m: MapData) => { setEditor(false); gameRef.current?.start('classic', undefined, m); }, []);
 
+  // touch layout: the HUD makes room for the on-screen controls
+  const touch = useHud(hud, s => s.touch);
+  useEffect(() => { document.documentElement.classList.toggle('touch', touch); }, [touch]);
+
   useEffect(() => {
     let cancelled = false;
     createGame(containerRef.current!, hud).then(g => {
@@ -75,6 +81,7 @@ export default function App() {
     <>
       <div id="game" ref={containerRef} />
       <Hud hud={hud} />
+      <TouchControls hud={hud} game={game} />
       <StartScreen hud={hud} game={game} lobby={lobby} actions={actions} maps={picker} play={playSolo} />
       <PauseMenu hud={hud} game={game} />
       <GameOver hud={hud} game={game} />

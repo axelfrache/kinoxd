@@ -5,6 +5,7 @@ import { WEAPONS, BOX_POOL, BOX_WEIGHT, PAP_COST, papDef, buildViewModel, buildG
 import { buildTraps, buildPap, makeBolt, type Trap, type Pap, type TrapCtx } from './traps';
 import { loadAll, A } from './assets';
 import { PERKS } from './perks';
+import { isTouchDevice, loadTouchSettings, saveTouchSettings, TOUCH_LOOK, type TouchSettings } from './touch';
 import { FACING_VEC, facingYaw, type MapData } from '../maps/format';
 import { mountPoint } from '../maps/layout';
 import { builtinMap, DEFAULT_MAP_ID } from '../maps/builtin';
@@ -31,12 +32,30 @@ interface TFx { m: THREE.Object3D; life: number; max: number; upd?: (k: number, 
 
 const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
 
+/** What the on-screen controls drive. */
+export interface TouchApi {
+  /** Joystick: x right, y forward, length 0-1. */
+  move(x: number, y: number): void;
+  /** Swipe, in screen pixels. */
+  look(dx: number, dy: number): void;
+  fire(down: boolean): void;
+  aim(): void; sprint(on: boolean): void; jump(down: boolean): void; crouch(): void;
+  reload(): void; knife(): void; nade(): void; swap(): void; pause(): void;
+  /** Like the F key: a press buys or opens, holding rebuilds barricades and revives. */
+  use(down: boolean): void;
+  /** Lets go of everything (controls hidden). */
+  release(): void;
+  setSettings(patch: Partial<TouchSettings>): void;
+}
+
 export interface GameApi {
   /**
    * Solo when `net` is omitted; otherwise a co-op game in the client's room (the room host simulates the zombies).
    * Plays `map` (already validated) or the default map.
    */
-  start(mode: GameMode, net?: NetClient, map?: MapData): void; resume(): void; restart(): void; toggleFullscreen(): void; setSens(v: number): void; dispose(): void;
+  start(mode: GameMode, net?: NetClient, map?: MapData): void;
+  /** On-screen controls (phones). */
+  touch: TouchApi; resume(): void; restart(): void; toggleFullscreen(): void; setSens(v: number): void; dispose(): void;
 }
 
 export async function createGame(container: HTMLElement, hud: HudStore): Promise<GameApi> {
@@ -53,7 +72,8 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   const later = (f: () => void, ms: number) => { const id = window.setTimeout(() => { timers.delete(id); f(); }, ms); timers.add(id); return id; };
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); renderer.setSize(innerWidth, innerHeight); renderer.autoClear = false;
+  // phones: fewer pixels, steadier frame rate
+  renderer.setPixelRatio(Math.min(devicePixelRatio, isTouchDevice() ? 1.25 : 1.5)); renderer.setSize(innerWidth, innerHeight); renderer.autoClear = false;
   container.appendChild(renderer.domElement);
   const scene = new THREE.Scene(); scene.background = NIGHT_HORIZON.clone(); scene.fog = new THREE.Fog(NIGHT_HORIZON.getHex(), 22, 95);
   const bg = scene.background as THREE.Color, fog = scene.fog as THREE.Fog;
@@ -92,10 +112,10 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   }
   let level = buildLevel(builtinMap(DEFAULT_MAP_ID)!);
   let { world, papM, traps } = level;
-  /** Where player `char` (0-3) starts: one spawn each, or side by side around the only one. */
+  /** Where player `char` (0-3) starts: one spawn each, or (co-op) side by side around the only one. */
   const spawnPoint = (char: number) => {
     const sp = level.spawns, [x, z] = sp[char % sp.length];
-    return new THREE.Vector3(x + (sp.length === 1 ? char - 1.5 : 0), 0, z);
+    return new THREE.Vector3(x + (net && sp.length === 1 ? char - 1.5 : 0), 0, z);
   };
   const myChar = () => net?.state.players.find(pl => pl.id === net!.state.you)?.char ?? 0;
 
@@ -880,8 +900,17 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
 
   // ---------- Input ----------
   const canvas = renderer.domElement;
+  let touchCfg = loadTouchSettings();
+  hud.set({ touch: touchCfg.enabled, autoFire: touchCfg.autoFire, touchLook: touchCfg.look });
   function lock() {
     const root = document.documentElement;
+    if (touchCfg.enabled) {
+      // no pointer to lock on a phone: fullscreen and landscape when the browser allows it
+      G.noLock = true;
+      const landscape = () => (screen.orientation as unknown as { lock?(o: string): Promise<void> })?.lock?.('landscape').catch(() => {});
+      if (!document.fullscreenElement && root.requestFullscreen && G.wantFs !== false) root.requestFullscreen({ navigationUI: 'hide' }).then(landscape, () => {});
+      return;
+    }
     const goLock = () => {
       if (document.pointerLockElement === canvas) return;
       try { const p = canvas.requestPointerLock() as unknown as Promise<void> | undefined; if (p && p.catch) p.catch(lockFailed); } catch { lockFailed(); }
@@ -1008,7 +1037,8 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   on(document, 'mouseenter', () => { mouse.inside = true; });
   on(document, 'mousemove', e => {
     mouse.x = e.clientX; mouse.y = e.clientY; mouse.inside = true;
-    if (G.state === 'play' && !G.paused) {
+    // touch: the on-screen controls do the looking (a tap also sends mouse events)
+    if (G.state === 'play' && !G.paused && !touchCfg.enabled) {
       const mx = e.movementX || 0, my = e.movementY || 0;
       if (Math.abs(mx) > 250 || Math.abs(my) > 250) return;
       player.look(mx, my);
@@ -1020,7 +1050,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
     let tx = 0, ty = 0;
     if (player.keys.ArrowLeft) tx -= 1; if (player.keys.ArrowRight) tx += 1;
     if (player.keys.ArrowUp) ty -= 1; if (player.keys.ArrowDown) ty += 1;
-    if (G.noLock && !G.locked && mouse.inside) {
+    if (G.noLock && !G.locked && mouse.inside && !touchCfg.enabled) {
       const ex = Math.max(40, innerWidth * 0.06), ey = Math.max(30, innerHeight * 0.06);
       if (mouse.x < ex) tx -= (1 - mouse.x / ex) * 0.8; else if (mouse.x > innerWidth - ex) tx += (1 - (innerWidth - mouse.x) / ex) * 0.8;
       if (mouse.y < ey) ty -= (1 - mouse.y / ey) * 0.6; else if (mouse.y > innerHeight - ey) ty += (1 - (innerHeight - mouse.y) / ey) * 0.6;
@@ -1058,6 +1088,45 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   on(document, 'visibilitychange', releaseAll);
   on(document, 'fullscreenchange', releaseAll);
   on(document, 'pointerlockchange', releaseAll);
+
+  // Touch auto-fire: is the crosshair on a zombie within the weapon's range? (checked ten times a second)
+  let aimT = 0, aimHit = false;
+  const aimRay = new THREE.Raycaster(), aimDir = new THREE.Vector3();
+  function aimedAtZombie(dt: number, range: number) {
+    aimT -= dt;
+    if (aimT > 0) return aimHit;
+    aimT = 0.1;
+    camera.getWorldDirection(aimDir); aimRay.set(camera.position, aimDir); aimRay.far = range;
+    const h = aimRay.intersectObjects([...zombies.hitMeshes, ...world.solids], false)[0];
+    const z = h?.object.userData.zombie as Zombie | undefined;
+    aimHit = !!z && !z.dead;
+    return aimHit;
+  }
+  const playing = () => G.state === 'play' && !G.paused;
+  const touchApi: TouchApi = {
+    move(x, y) { player.stick.x = x; player.stick.y = y; },
+    look(dx, dy) { if (playing()) player.look(dx * TOUCH_LOOK * touchCfg.look, dy * TOUCH_LOOK * touchCfg.look); },
+    fire(down) { if (!playing()) { G.mouseDown = false; return; } G.mouseDown = down; if (down) G.clicked = true; },
+    aim() { if (playing()) player.ads = !player.ads; },
+    sprint(on) { player.keys.ShiftLeft = on && playing(); },
+    jump(down) { player.keys.Space = down && playing(); },
+    crouch() {
+      if (!playing()) return;
+      if (player.sprinting && player.trySlide()) { sfx.slide(); player.keys.KeyC = false; } else player.keys.KeyC = !player.keys.KeyC;
+    },
+    reload() { if (playing()) startReload(); },
+    knife() { if (playing()) knife(); },
+    nade() { if (playing()) throwNade(); },
+    use(down) { player.keys.KeyF = down && playing(); if (down && playing()) interact(G.interact); },
+    swap() { if (playing() && G.inv.length > 1) equip((G.cur + 1) % G.inv.length); },
+    pause() { pause(); },
+    release() { player.stick.x = player.stick.y = 0; G.mouseDown = false; player.keys.ShiftLeft = player.keys.Space = player.keys.KeyF = false; },
+    setSettings(patch) {
+      touchCfg = { ...touchCfg, ...patch }; saveTouchSettings(touchCfg);
+      hud.set({ touch: touchCfg.enabled, autoFire: touchCfg.autoFire, touchLook: touchCfg.look });
+      canvas.style.cursor = touchCfg.enabled ? 'default' : 'none';
+    },
+  };
 
   // ---------- Loop ----------
   const clock = new THREE.Clock();
@@ -1112,8 +1181,9 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
       patch.wname = w.inMachine ? 'IN THE MACHINE' : w.def.name;
       patch.wcolor = w.def.pap ? hex(w.def.tint!) : '';
       patch.mag = String(w.mag); patch.res = '/ ' + w.reserve; patch.magLow = low;
-      patch.reloadHint = G.reloading ? 'RELOADING…' : (w.mag === 0 && w.reserve === 0 ? 'NO AMMO' : (low ? '[R] RELOAD' : ''));
+      patch.reloadHint = G.reloading ? 'RELOADING…' : (w.mag === 0 && w.reserve === 0 ? 'NO AMMO' : (low ? (touchCfg.enabled ? 'RELOAD' : '[R] RELOAD') : ''));
     }
+    if (touchCfg.enabled) patch.pad = { ads: player.ads, crouch: player.crouching || player.slideT > 0, sprint: player.sprinting, swap: G.inv.length > 1, nade: G.nades > 0 };
     patch.vignette = Math.min(0.95, (1 - player.hp / player.maxHp) * 1.3);
     patch.crossOpacity = player.ads ? 0 : 1 - sprintK;
     patch.crossGap = 6 + ((w ? w.def.spread : 0) * (player.moving ? 1.5 : 1) + G.bloom) * 380;
@@ -1152,12 +1222,13 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
       }
       const w = curW();
       edgeTurn(dt);
-      player.firing = G.mouseDown || G.clicked;
+      const auto = touchCfg.enabled && touchCfg.autoFire && !!w && aimedAtZombie(dt, w.def.range);
+      player.firing = G.mouseDown || G.clicked || auto;
       player.update(dt, world.colliders, zombies.list);
       // Sprint-out: the weapon has to be raised before it can fire; a click made while sprinting is kept until then.
       sprintK = player.sprinting ? Math.min(1, sprintK + dt / SPRINT_IN) : Math.max(0, sprintK - dt / SPRINT_OUT);
       const raised = sprintK <= SPRINT_FIRE_MAX;
-      if (w && raised && (G.clicked || (w.def.auto && G.mouseDown))) fire();
+      if (w && raised && (G.clicked || auto || (w.def.auto && G.mouseDown))) fire();
       if (raised) G.clicked = false;
       if (isHost) zombies.update(dt, targets(), onZombieHit); else zombies.updateRemote(dt, player.pos, G.time);
       world.update(dt, G.time);
@@ -1193,6 +1264,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
 
   return {
     start,
+    touch: touchApi,
     resume,
     restart: () => location.reload(),
     toggleFullscreen() {
