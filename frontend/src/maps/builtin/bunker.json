@@ -1,0 +1,501 @@
+{
+ "format": "kinoxd-map",
+ "version": 1,
+ "id": "bunker",
+ "name": "Bunker",
+ "author": "Kinoxd",
+ "exterior": "street",
+ "rooms": [
+  {
+   "id": "A",
+   "name": "Bunker",
+   "rect": [
+    -10,
+    -10,
+    10,
+    10
+   ],
+   "theme": "bunker",
+   "start": true,
+   "lights": [
+    [
+     -4.8,
+     -4.8
+    ],
+    [
+     -4.8,
+     4.8
+    ],
+    [
+     4.8,
+     -4.8
+    ],
+    [
+     4.8,
+     4.8
+    ]
+   ]
+  },
+  {
+   "id": "B",
+   "name": "Warehouse",
+   "rect": [
+    10,
+    -8,
+    26,
+    8
+   ],
+   "theme": "warehouse",
+   "lights": [
+    [
+     14.4,
+     0
+    ],
+    [
+     21.6,
+     0
+    ]
+   ]
+  }
+ ],
+ "openings": [
+  {
+   "type": "window",
+   "at": [
+    0,
+    -10
+   ],
+   "width": 2
+  },
+  {
+   "type": "window",
+   "at": [
+    -5,
+    10
+   ],
+   "width": 2
+  },
+  {
+   "type": "window",
+   "at": [
+    -10,
+    0
+   ],
+   "width": 2
+  },
+  {
+   "type": "door",
+   "at": [
+    10,
+    0
+   ],
+   "width": 3,
+   "cost": 750
+  },
+  {
+   "type": "window",
+   "at": [
+    18,
+    -8
+   ],
+   "width": 2
+  },
+  {
+   "type": "window",
+   "at": [
+    22,
+    8
+   ],
+   "width": 2
+  },
+  {
+   "type": "window",
+   "at": [
+    26,
+    0
+   ],
+   "width": 2
+  }
+ ],
+ "objects": [
+  {
+   "kind": "spawn",
+   "at": [
+    0,
+    3
+   ]
+  },
+  {
+   "kind": "wallbuy",
+   "weapon": "shotgun",
+   "at": [
+    2,
+    10
+   ],
+   "facing": "N"
+  },
+  {
+   "kind": "wallbuy",
+   "weapon": "smg",
+   "at": [
+    -10,
+    -5
+   ],
+   "facing": "E"
+  },
+  {
+   "kind": "wallbuy",
+   "weapon": "ar",
+   "at": [
+    14,
+    -8
+   ],
+   "facing": "S"
+  },
+  {
+   "kind": "perk",
+   "perk": "quick",
+   "at": [
+    8.4,
+    -8.5
+   ]
+  },
+  {
+   "kind": "perk",
+   "perk": "wind",
+   "at": [
+    -8.4,
+    8.5
+   ]
+  },
+  {
+   "kind": "perk",
+   "perk": "energy",
+   "at": [
+    -8.5,
+    -8.6
+   ]
+  },
+  {
+   "kind": "perk",
+   "perk": "iron",
+   "at": [
+    24.5,
+    6.5
+   ]
+  },
+  {
+   "kind": "perk",
+   "perk": "double",
+   "at": [
+    14.6,
+    7.3
+   ]
+  },
+  {
+   "kind": "box",
+   "at": [
+    -5.5,
+    -9.25
+   ],
+   "facing": "S"
+  },
+  {
+   "kind": "overclock",
+   "at": [
+    10.75,
+    -5
+   ],
+   "facing": "E"
+  },
+  {
+   "kind": "trap",
+   "trap": "electric",
+   "at": [
+    10,
+    0
+   ],
+   "switch": {
+    "at": [
+     10,
+     3.2
+    ],
+    "facing": "W"
+   }
+  },
+  {
+   "kind": "trap",
+   "trap": "fire",
+   "at": [
+    23.8,
+    0
+   ],
+   "switch": {
+    "at": [
+     26,
+     4.5
+    ],
+    "facing": "W"
+   }
+  },
+  {
+   "kind": "trap",
+   "trap": "shutters",
+   "switch": {
+    "at": [
+     -10,
+     5.5
+    ],
+    "facing": "E"
+   }
+  },
+  {
+   "kind": "prop",
+   "model": "couch",
+   "at": [
+    6.6,
+    9.1
+   ],
+   "rot": 3.1416,
+   "size": 3.0
+  },
+  {
+   "kind": "prop",
+   "model": "barrel",
+   "at": [
+    -4,
+    -3
+   ]
+  },
+  {
+   "kind": "prop",
+   "model": "barrel",
+   "at": [
+    -3.2,
+    -3.5
+   ]
+  },
+  {
+   "kind": "prop",
+   "model": "barrel",
+   "at": [
+    -3.7,
+    -2.3
+   ],
+   "rot": 0.5
+  },
+  {
+   "kind": "prop",
+   "model": "pallet",
+   "at": [
+    4.6,
+    3.2
+   ],
+   "rot": 0.2,
+   "size": 1.3
+  },
+  {
+   "kind": "prop",
+   "model": "pallet",
+   "at": [
+    4.6,
+    3.2
+   ],
+   "rot": 0.25,
+   "size": 1.3,
+   "y": 0.14,
+   "collide": false
+  },
+  {
+   "kind": "prop",
+   "model": "pallet",
+   "at": [
+    4.6,
+    3.2
+   ],
+   "rot": 0.15,
+   "size": 1.3,
+   "y": 0.28,
+   "collide": false
+  },
+  {
+   "kind": "prop",
+   "model": "palletBroken",
+   "at": [
+    5.6,
+    4.6
+   ],
+   "rot": 1.2,
+   "size": 1.3,
+   "collide": false
+  },
+  {
+   "kind": "prop",
+   "model": "trash1",
+   "at": [
+    -8.9,
+    -3.2
+   ],
+   "collide": false
+  },
+  {
+   "kind": "prop",
+   "model": "trash2",
+   "at": [
+    -8.6,
+    -4.0
+   ],
+   "rot": 1,
+   "collide": false
+  },
+  {
+   "kind": "prop",
+   "model": "cinder",
+   "at": [
+    2.5,
+    -6
+   ],
+   "rot": 0.4,
+   "collide": false
+  },
+  {
+   "kind": "prop",
+   "model": "cinder",
+   "at": [
+    2.9,
+    -6.3
+   ],
+   "rot": 1.1,
+   "collide": false
+  },
+  {
+   "kind": "prop",
+   "model": "wheels",
+   "at": [
+    -8.6,
+    3.5
+   ],
+   "rot": 0.3,
+   "size": 0.9
+  },
+  {
+   "kind": "prop",
+   "model": "pipes",
+   "at": [
+    24.9,
+    -3.6
+   ]
+  },
+  {
+   "kind": "prop",
+   "model": "pallet",
+   "at": [
+    21.6,
+    -6.2
+   ],
+   "size": 1.3
+  },
+  {
+   "kind": "prop",
+   "model": "pallet",
+   "at": [
+    21.6,
+    -6.2
+   ],
+   "rot": 0.05,
+   "size": 1.3,
+   "y": 0.14,
+   "collide": false
+  },
+  {
+   "kind": "prop",
+   "model": "pallet",
+   "at": [
+    21.6,
+    -6.2
+   ],
+   "rot": 0.1,
+   "size": 1.3,
+   "y": 0.28,
+   "collide": false
+  },
+  {
+   "kind": "prop",
+   "model": "pallet",
+   "at": [
+    21.6,
+    -6.2
+   ],
+   "rot": 0.15,
+   "size": 1.3,
+   "y": 0.42,
+   "collide": false
+  },
+  {
+   "kind": "prop",
+   "model": "barrel",
+   "at": [
+    15,
+    3
+   ]
+  },
+  {
+   "kind": "prop",
+   "model": "barrel",
+   "at": [
+    15.7,
+    3.4
+   ]
+  },
+  {
+   "kind": "prop",
+   "model": "barrel",
+   "at": [
+    20.5,
+    2.5
+   ],
+   "rot": 1
+  },
+  {
+   "kind": "prop",
+   "model": "wheels",
+   "at": [
+    12,
+    6.6
+   ],
+   "rot": 0.8,
+   "size": 0.9
+  },
+  {
+   "kind": "prop",
+   "model": "wheels",
+   "at": [
+    12.7,
+    6.9
+   ],
+   "rot": 0.1,
+   "size": 0.9,
+   "collide": false
+  },
+  {
+   "kind": "prop",
+   "model": "palletBroken",
+   "at": [
+    17,
+    5.5
+   ],
+   "rot": 2,
+   "size": 1.3,
+   "collide": false
+  },
+  {
+   "kind": "prop",
+   "model": "trash1",
+   "at": [
+    13,
+    -6.8
+   ],
+   "collide": false
+  }
+ ]
+}

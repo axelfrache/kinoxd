@@ -3,15 +3,26 @@ import { WebSocketServer, WebSocket } from 'ws';
 import path from 'node:path';
 import { Rooms, parseClientMsg, type Conn } from './rooms.js';
 import { serveStatic } from './static.js';
+import { loadMapCatalog, publicConfig } from './maps.js';
 
 const PORT = Number(process.env.PORT ?? 8081);
 const HEARTBEAT_MS = 15_000;
 // built frontend to serve next to the WebSocket (set in the Docker image; unset in development, where Vite serves it)
 const STATIC_DIR = process.env.STATIC_DIR ? path.resolve(process.env.STATIC_DIR) : null;
 
-const rooms = new Rooms();
+const maps = loadMapCatalog();
+const rooms = new Rooms(Math.random, maps);
+const json = (res: http.ServerResponse, body: unknown, status = 200) => {
+  res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-cache' }); res.end(JSON.stringify(body));
+};
 const server = http.createServer((req, res) => {
-  if (req.url === '/health') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('ok'); return; }
+  const url = (req.url ?? '/').split('?')[0];
+  if (url === '/health') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('ok'); return; }
+  if (url === '/api/maps') return json(res, publicConfig(maps));
+  if (url.startsWith('/api/maps/')) {
+    const m = maps.maps.find(e => e.id === decodeURIComponent(url.slice('/api/maps/'.length)));
+    return m ? json(res, m.data) : json(res, { error: 'not_found' }, 404);
+  }
   if (STATIC_DIR && serveStatic(STATIC_DIR, req, res)) return;
   res.writeHead(404); res.end();
 });
@@ -43,7 +54,11 @@ const beat = setInterval(() => {
   }
 }, HEARTBEAT_MS);
 
-server.listen(PORT, () => console.log(`kinoxd server listening on :${PORT}${STATIC_DIR ? ` (serving ${STATIC_DIR})` : ''}`));
+server.listen(PORT, () => {
+  console.log(`kinoxd server listening on :${PORT}${STATIC_DIR ? ` (serving ${STATIC_DIR})` : ''}`);
+  const b = maps.builtin === 'all' ? 'all' : maps.builtin.join(', ') || 'none';
+  console.log(`maps: ${maps.maps.length} from MAPS_DIR${maps.maps.length ? ` (${maps.maps.map(m => m.id).join(', ')})` : ''} · built-in: ${b} · custom: ${maps.allowCustom ? 'allowed' : 'off'} · default: ${maps.default}`);
+});
 
 const shutdown = () => { clearInterval(beat); wss.close(); server.close(() => process.exit(0)); };
 process.on('SIGTERM', shutdown);

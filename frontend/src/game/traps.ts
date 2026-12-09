@@ -4,6 +4,8 @@ import { A, instance, type ModelKey } from './assets';
 import type { Zombies, Zombie, KillOpts } from './zombies';
 import type { Player } from './player';
 import type { Sfx } from './audio';
+import { FACING_VEC, type MapData, type Vec2, type WallMount } from '../maps/format';
+import { mountPoint, mountRoom } from '../maps/layout';
 
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
 const boltMats: Record<number, THREE.MeshBasicMaterial> = {};
@@ -39,7 +41,7 @@ function addCol(world: World, obj: THREE.Object3D) {
   world.colliders.push({ minX: b.min.x, maxX: b.max.x, minZ: b.min.z, maxZ: b.max.z, type: 'wall', active: true });
 }
 
-function switchAt(scene: THREE.Scene, pos: THREE.Vector3, normal: THREE.Vector3) {
+function switchAt(scene: THREE.Object3D, pos: THREE.Vector3, normal: THREE.Vector3) {
   const g = new THREE.Group(); g.position.copy(pos); g.lookAt(pos.clone().add(normal));
   g.add(box(0.42, 0.62, 0.07, 0x3a3f46));
   const stripe = box(0.42, 0.08, 0.075, 0xe8b04a); stripe.position.y = -0.27; g.add(stripe);
@@ -70,117 +72,139 @@ export interface Trap extends TrapDef {
   sw: ReturnType<typeof switchAt>; pos: THREE.Vector3; state: 'ready' | 'active' | 'cooldown'; t: number; tick: number; fxT?: number;
 }
 
-export function buildTraps(scene: THREE.Scene, world: World) {
+export function buildTraps(scene: THREE.Object3D, world: World, map: MapData) {
   const list: Trap[] = [];
   const make = (def: TrapDef) => {
     const sw = switchAt(scene, def.swPos, def.swN);
     const t: Trap = { ...def, sw, pos: def.swPos.clone().setY(0), state: 'ready', t: 0, tick: 0 };
     list.push(t); return t;
   };
+  const swAt = (m: WallMount) => {
+    const [x, z] = mountPoint(m, 0.04), n = FACING_VEC[m.facing];
+    return { swPos: new THREE.Vector3(x, 1.45, z), swN: new THREE.Vector3(n[0], 0, n[1]) };
+  };
+  const shutters: { w: GameWindow; s: THREE.Group; target: number }[] = [];
+  for (const o of map.objects) if (o.kind === 'trap') {
+    if (o.trap === 'electric') electric(o.at, o.switch);
+    else if (o.trap === 'fire') fire(o.at, o.rot ?? 0, o.switch);
+    else shutter(o.switch);
+  }
 
   // --- Electric doorway ---
-  const ez = { minX: 9.2, maxX: 10.8, minZ: -1.5, maxZ: 1.5 };
-  const emitters = [-1.42, 1.42].map(z => {
-    const e = box(0.5, 2.3, 0.1, 0x2c3138); e.position.set(10, 1.15, z); scene.add(e);
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.0, 0.02), new THREE.MeshBasicMaterial({ color: 0x2a5a80 }));
-    strip.position.set(10, 1.15, z - Math.sign(z) * 0.06); scene.add(strip);
-    return strip;
-  });
-  const eLight = new THREE.PointLight(0x7fd4ff, 0, 9, 1.4); eLight.position.set(10, 1.4, 0); scene.add(eLight);
-  const eBolts = new THREE.Group(); scene.add(eBolts);
-  make({
-    id: 'elec', name: 'ELECTRIC TRAP', cost: 1000, dur: 20, cd: 45, zone: ez,
-    swPos: new THREE.Vector3(9.76, 1.45, 3.2), swN: new THREE.Vector3(-1, 0, 0),
-    requires: () => world.room('B').open, reqMsg: 'Open the way to the Warehouse first',
-    start() { emitters.forEach(s => s.material.color.set(0x9fe6ff)); },
-    end() { eBolts.clear(); eLight.intensity = 0; emitters.forEach(s => s.material.color.set(0x2a5a80)); },
-    run(dt, c) {
-      this.fxT = (this.fxT || 0) - dt;
-      if (this.fxT <= 0) {
-        this.fxT = 0.06; eBolts.clear();
-        for (let i = 0; i < 3; i++) {
-          const y1 = 0.2 + Math.random() * 2.0, y2 = 0.2 + Math.random() * 2.0;
-          eBolts.add(makeBolt(new THREE.Vector3(10, y1, -1.36), new THREE.Vector3(10, y2, 1.36), 0x7fd4ff, 0.03, 0.4));
+  function electric(at: Vec2, sw: WallMount) {
+    const door = world.doors.find(d => Math.hypot(d.center.x - at[0], d.center.z - at[1]) < 0.05);
+    if (!door) return;
+    const c = door.center, alongX = Math.abs(door.side[door.a]!.z - c.z) > 0.5; // the door's wall runs along X
+    const u = alongX ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);   // along the wall
+    const hw = (alongX ? door.collider.maxX - door.collider.minX : door.collider.maxZ - door.collider.minZ) / 2;
+    const ez = alongX ? { minX: c.x - hw, maxX: c.x + hw, minZ: c.z - 0.8, maxZ: c.z + 0.8 } : { minX: c.x - 0.8, maxX: c.x + 0.8, minZ: c.z - hw, maxZ: c.z + hw };
+    const emitters = [-1, 1].map(sg => {
+      const e = alongX ? box(0.1, 2.3, 0.5, 0x2c3138) : box(0.5, 2.3, 0.1, 0x2c3138);
+      e.position.copy(c).addScaledVector(u, sg * (hw - 0.08)).setY(1.15); scene.add(e);
+      const strip = new THREE.Mesh(alongX ? new THREE.BoxGeometry(0.02, 2.0, 0.12) : new THREE.BoxGeometry(0.12, 2.0, 0.02), new THREE.MeshBasicMaterial({ color: 0x2a5a80 }));
+      strip.position.copy(c).addScaledVector(u, sg * (hw - 0.14)).setY(1.15); scene.add(strip);
+      return strip;
+    });
+    const eLight = new THREE.PointLight(0x7fd4ff, 0, 9, 1.4); eLight.position.copy(c).setY(1.4); scene.add(eLight);
+    const eBolts = new THREE.Group(); scene.add(eBolts);
+    make({
+      id: 'elec', name: 'ELECTRIC TRAP', cost: 1000, dur: 20, cd: 45, zone: ez, ...swAt(sw),
+      requires: () => door.open, reqMsg: 'Open this door first',
+      start() { emitters.forEach(s => s.material.color.set(0x9fe6ff)); },
+      end() { eBolts.clear(); eLight.intensity = 0; emitters.forEach(s => s.material.color.set(0x2a5a80)); },
+      run(dt, ctx) {
+        this.fxT = (this.fxT || 0) - dt;
+        if (this.fxT <= 0) {
+          this.fxT = 0.06; eBolts.clear();
+          for (let i = 0; i < 3; i++) {
+            const y1 = 0.2 + Math.random() * 2.0, y2 = 0.2 + Math.random() * 2.0;
+            eBolts.add(makeBolt(c.clone().addScaledVector(u, -(hw - 0.14)).setY(y1), c.clone().addScaledVector(u, hw - 0.14).setY(y2), 0x7fd4ff, 0.03, 0.4));
+          }
+          eLight.intensity = 10 + Math.random() * 14;
+          if (ctx.near(c.x, c.z, 16)) ctx.sfx.zap(0.25);
         }
-        eLight.intensity = 10 + Math.random() * 14;
-        if (c.near(10, 0, 16)) c.sfx.zap(0.25);
-      }
-      for (const z of c.zombies.list) if (!z.dead && inZone(z.root.position, ez)) c.kill(z, { shock: true });
-      this.tick -= dt;
-      if (inZone(c.player.pos, ez) && this.tick <= 0) { this.tick = 0.3; c.hurt(30); }
-    },
-  });
+        for (const z of ctx.zombies.list) if (!z.dead && inZone(z.root.position, ez)) ctx.kill(z, { shock: true });
+        this.tick -= dt;
+        if (inZone(ctx.player.pos, ez) && this.tick <= 0) { this.tick = 0.3; ctx.hurt(30); }
+      },
+    });
+  }
 
   // --- Fire grate ---
-  const fz = { minX: 22.8, maxX: 24.8, minZ: -1.8, maxZ: 1.8 };
-  const grate = new THREE.Group(); grate.position.set(23.8, 0.02, 0); scene.add(grate);
-  const gm = new THREE.MeshLambertMaterial({ color: 0x26221f });
-  grate.add(new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.04, 3.6), gm));
-  const heatMat = new THREE.MeshBasicMaterial({ color: 0x3a1408 });
-  for (let i = -3; i <= 3; i++) { const bar = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.05, 0.08), heatMat); bar.position.set(0, 0.01, i * 0.5); grate.add(bar); }
-  const edge = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.03, 3.7), new THREE.MeshBasicMaterial({ color: 0xe8b04a })); edge.position.y = -0.005; grate.add(edge);
-  const fLight = new THREE.PointLight(0xff7a2a, 0, 10, 1.3); fLight.position.set(23.8, 1.2, 0); scene.add(fLight);
-  const flameMats = [0xff5a10, 0xffb030, 0xffe070].map(c => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
-  const flameGeo = new THREE.ConeGeometry(0.16, 0.6, 5);
-  const flames: THREE.Mesh[] = [];
-  for (let i = 0; i < 34; i++) {
-    const m = new THREE.Mesh(flameGeo, flameMats[i % 3]);
-    m.userData = { x: fz.minX + 0.1 + Math.random() * 1.8, z: fz.minZ + 0.1 + Math.random() * 3.4, ph: Math.random(), sp: 1.2 + Math.random() };
-    m.visible = false; scene.add(m); flames.push(m);
-  }
-  make({
-    id: 'fire', name: 'FIRE TRAP', cost: 1000, dur: 20, cd: 45, zone: fz,
-    swPos: new THREE.Vector3(25.76, 1.45, 4.5), swN: new THREE.Vector3(-1, 0, 0),
-    requires: () => world.room('B').open,
-    start() { heatMat.color.set(0xff6a1a); flames.forEach(f => f.visible = true); },
-    end() { heatMat.color.set(0x3a1408); flames.forEach(f => f.visible = false); fLight.intensity = 0; },
-    run(dt, c) {
-      for (const f of flames) {
-        const u = f.userData; u.ph = (u.ph + dt * u.sp) % 1;
-        f.position.set(u.x + Math.sin(u.ph * 9) * 0.05, 0.25 + u.ph * 1.3, u.z);
-        f.scale.setScalar(1.3 * (1 - u.ph) + 0.15);
-      }
-      fLight.intensity = 14 + Math.random() * 8;
-      this.fxT = (this.fxT || 0) - dt;
-      if (this.fxT <= 0) { this.fxT = 0.4; if (c.near(23.8, 0, 16)) c.sfx.fire(); }
-      for (const z of c.zombies.list) {
-        if (z.dead || !inZone(z.root.position, fz)) continue;
-        z.burnT = (z.burnT || 0) + dt;
-        if (z.burnT > 0.45) c.kill(z, { burn: true });
-      }
-      this.tick -= dt;
-      if (inZone(c.player.pos, fz) && this.tick <= 0) { this.tick = 0.3; c.hurt(25); }
-    },
-  });
-
-  // --- Armored shutters on bunker windows ---
-  const shutters: { w: GameWindow; s: THREE.Group; target: number }[] = world.windows.filter(w => w.room === 'A').map(w => {
-    const alongX = Math.abs(w.n.z) > 0.5;
-    const s = new THREE.Group();
-    const mm = new THREE.MeshLambertMaterial({ color: 0x6b7078 });
-    s.add(outlined(new THREE.BoxGeometry(alongX ? 2.3 : 0.1, 1.45, alongX ? 0.1 : 2.3), mm));
-    for (let i = -2; i <= 2; i++) {
-      const r = outlined(new THREE.BoxGeometry(alongX ? 2.3 : 0.13, 0.05, alongX ? 0.13 : 2.3), new THREE.MeshLambertMaterial({ color: 0x4a4f56 }));
-      r.position.y = i * 0.27; s.add(r);
+  function fire(at: Vec2, rot: 0 | 1, sw: WallMount) {
+    const [gx, gz] = at, hx = rot ? 1.8 : 1.0, hz = rot ? 1.0 : 1.8;
+    const fz = { minX: gx - hx, maxX: gx + hx, minZ: gz - hz, maxZ: gz + hz };
+    const grate = new THREE.Group(); grate.position.set(gx, 0.02, gz); grate.rotation.y = rot ? Math.PI / 2 : 0; scene.add(grate);
+    const gm = new THREE.MeshLambertMaterial({ color: 0x26221f });
+    grate.add(new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.04, 3.6), gm));
+    const heatMat = new THREE.MeshBasicMaterial({ color: 0x3a1408 });
+    for (let i = -3; i <= 3; i++) { const bar = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.05, 0.08), heatMat); bar.position.set(0, 0.01, i * 0.5); grate.add(bar); }
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.03, 3.7), new THREE.MeshBasicMaterial({ color: 0xe8b04a })); edge.position.y = -0.005; grate.add(edge);
+    const fLight = new THREE.PointLight(0xff7a2a, 0, 10, 1.3); fLight.position.set(gx, 1.2, gz); scene.add(fLight);
+    const flameMats = [0xff5a10, 0xffb030, 0xffe070].map(col => new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const flameGeo = new THREE.ConeGeometry(0.16, 0.6, 5);
+    const flames: THREE.Mesh[] = [];
+    for (let i = 0; i < 34; i++) {
+      const m = new THREE.Mesh(flameGeo, flameMats[i % 3]);
+      m.userData = { x: fz.minX + 0.1 + Math.random() * (2 * hx - 0.2), z: fz.minZ + 0.1 + Math.random() * (2 * hz - 0.2), ph: Math.random(), sp: 1.2 + Math.random() };
+      m.visible = false; scene.add(m); flames.push(m);
     }
-    const hz = outlined(new THREE.BoxGeometry(alongX ? 2.3 : 0.14, 0.12, alongX ? 0.14 : 2.3), new THREE.MeshLambertMaterial({ color: 0xe8b04a }));
-    hz.position.y = -0.66; s.add(hz);
-    s.position.copy(w.center).addScaledVector(w.n, 0.3); s.position.y = 3.0; s.visible = false; scene.add(s);
-    return { w, s, target: 3.0 };
-  });
-  make({
-    id: 'shutter', name: 'ARMORED SHUTTERS', cost: 750, dur: 25, cd: 50,
-    swPos: new THREE.Vector3(-9.76, 1.45, 5.5), swN: new THREE.Vector3(1, 0, 0),
-    start(c) {
-      c.sfx.slam();
-      for (const sh of shutters) {
-        sh.w.blocked = true; sh.s.visible = true; sh.target = 1.72;
-        for (const z of c.zombies.list) if (!z.dead && z.win === sh.w && z.state === 'climb') c.kill(z, {});
+    const room = world.roomAt(gx, gz);
+    make({
+      id: 'fire', name: 'FIRE TRAP', cost: 1000, dur: 20, cd: 45, zone: fz, ...swAt(sw),
+      requires: room ? () => room.open : undefined,
+      start() { heatMat.color.set(0xff6a1a); flames.forEach(f => f.visible = true); },
+      end() { heatMat.color.set(0x3a1408); flames.forEach(f => f.visible = false); fLight.intensity = 0; },
+      run(dt, ctx) {
+        for (const f of flames) {
+          const ud = f.userData; ud.ph = (ud.ph + dt * ud.sp) % 1;
+          f.position.set(ud.x + Math.sin(ud.ph * 9) * 0.05, 0.25 + ud.ph * 1.3, ud.z);
+          f.scale.setScalar(1.3 * (1 - ud.ph) + 0.15);
+        }
+        fLight.intensity = 14 + Math.random() * 8;
+        this.fxT = (this.fxT || 0) - dt;
+        if (this.fxT <= 0) { this.fxT = 0.4; if (ctx.near(gx, gz, 16)) ctx.sfx.fire(); }
+        for (const z of ctx.zombies.list) {
+          if (z.dead || !inZone(z.root.position, fz)) continue;
+          z.burnT = (z.burnT || 0) + dt;
+          if (z.burnT > 0.45) ctx.kill(z, { burn: true });
+        }
+        this.tick -= dt;
+        if (inZone(ctx.player.pos, fz) && this.tick <= 0) { this.tick = 0.3; ctx.hurt(25); }
+      },
+    });
+  }
+
+  // --- Armored shutters on the windows of the switch's room ---
+  function shutter(sw: WallMount) {
+    const room = mountRoom(map, sw);
+    const mine = world.windows.filter(w => room && w.room === room.id).map(w => {
+      const alongX = Math.abs(w.n.z) > 0.5, ww = (alongX ? w.collider.maxX - w.collider.minX : w.collider.maxZ - w.collider.minZ) + 0.3;
+      const s = new THREE.Group();
+      const mm = new THREE.MeshLambertMaterial({ color: 0x6b7078 });
+      s.add(outlined(new THREE.BoxGeometry(alongX ? ww : 0.1, 1.45, alongX ? 0.1 : ww), mm));
+      for (let i = -2; i <= 2; i++) {
+        const r = outlined(new THREE.BoxGeometry(alongX ? ww : 0.13, 0.05, alongX ? 0.13 : ww), new THREE.MeshLambertMaterial({ color: 0x4a4f56 }));
+        r.position.y = i * 0.27; s.add(r);
       }
-    },
-    end(c) { c.sfx.slam(); for (const sh of shutters) { sh.w.blocked = false; sh.target = 3.0; } },
-    run() {},
-  });
+      const hzb = outlined(new THREE.BoxGeometry(alongX ? ww : 0.14, 0.12, alongX ? 0.14 : ww), new THREE.MeshLambertMaterial({ color: 0xe8b04a }));
+      hzb.position.y = -0.66; s.add(hzb);
+      s.position.copy(w.center).addScaledVector(w.n, 0.3); s.position.y = 3.0; s.visible = false; scene.add(s);
+      const sh = { w, s, target: 3.0 }; shutters.push(sh); return sh;
+    });
+    make({
+      id: 'shutter', name: 'ARMORED SHUTTERS', cost: 750, dur: 25, cd: 50, ...swAt(sw),
+      start(ctx) {
+        ctx.sfx.slam();
+        for (const sh of mine) {
+          sh.w.blocked = true; sh.s.visible = true; sh.target = 1.72;
+          for (const z of ctx.zombies.list) if (!z.dead && z.win === sh.w && z.state === 'climb') ctx.kill(z, {});
+        }
+      },
+      end(ctx) { ctx.sfx.slam(); for (const sh of mine) { sh.w.blocked = false; sh.target = 3.0; } },
+      run() {},
+    });
+  }
 
   return {
     list,
@@ -213,7 +237,7 @@ export type Traps = ReturnType<typeof buildTraps>;
  * animated chest on top as the chamber (it opens to take the weapon), two barrels topped with glowing tubes.
  * Local +Z is the front. `slotLocal` = where the weapon floats above the open chest, `insideLocal` = in the chest.
  */
-export function buildPap(scene: THREE.Scene, world: World, x: number, z: number, ry: number) {
+export function buildPap(scene: THREE.Object3D, world: World, x: number, z: number, ry: number) {
   const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry;
   const fit = (key: ModelKey, scale: number) => {
     const o = instance(key); o.scale.multiplyScalar(scale); g.add(o);

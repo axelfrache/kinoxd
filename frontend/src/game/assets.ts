@@ -6,7 +6,7 @@ const loader = new GLTFLoader(), texLoader = new THREE.TextureLoader();
 const U = import.meta.env.BASE_URL + 'uploads/', T = U + 'kenney_retro-textures-liminal_1.1/PNG/';
 export const INK = 0x0d0f13;
 
-const MODELS = {
+export const MODELS = {
   zBasic: 'Characters/glTF/Zombie_Basic.gltf', zChubby: 'Characters/glTF/Zombie_Chubby.gltf',
   zArm: 'Characters/glTF/Zombie_Arm.gltf', zRib: 'Characters/glTF/Zombie_Ribcage.gltf',
   // Demon Dog (InfinityPBR, free low-poly), converted from FBX with scripts/convert-dog.mjs

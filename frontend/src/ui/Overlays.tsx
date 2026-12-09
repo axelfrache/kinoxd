@@ -2,6 +2,8 @@ import { useHud, type HudStore } from '../game/hudStore';
 import type { GameApi } from '../game/game';
 import { MODES, type GameMode } from '../game/modes';
 import type { LobbyState } from '../net/client';
+import type { MapsConfig } from '../net/protocol';
+import { refName, type MapOption } from '../maps/catalog';
 import { useState } from 'react';
 
 type P = { hud: HudStore; game: () => GameApi | null };
@@ -10,7 +12,36 @@ export interface LobbyActions {
   create(name: string, mode: GameMode): void; join(code: string, name: string): void; start(): void; leave(): void;
 }
 
+/** Map choice shared by the solo and co-op menus. */
+export interface MapPicker {
+  options: MapOption[]; selected: string | null; error: string; canEdit: boolean; allowCustom: boolean; config: MapsConfig;
+  pick(key: string): void; openEditor(): void;
+}
+
 const NAME_KEY = 'kinoxd.name';
+const SOURCE_TAG: Record<MapOption['source'], string> = { builtin: '', server: 'SERVER', custom: 'MINE' };
+
+function MapSelect({ maps }: { maps: MapPicker }) {
+  return (
+    <div className="mapSelect">
+      <div className="mapSelectHead">
+        <h3>Map</h3>
+        {maps.canEdit && <button className="linkBtn" onClick={maps.openEditor}>Map editor</button>}
+      </div>
+      <div className="mapList" role="radiogroup" aria-label="Map">
+        {maps.options.map(o => (
+          <button key={o.key} role="radio" aria-checked={maps.selected === o.key} className={maps.selected === o.key ? 'on' : ''} onClick={() => maps.pick(o.key)}>
+            <b>{o.name}</b>
+            <small>{[SOURCE_TAG[o.source], o.author && 'by ' + o.author].filter(Boolean).join(' · ') || 'Built-in'}</small>
+          </button>
+        ))}
+        {!maps.options.length && <div className="status">No map is available</div>}
+      </div>
+      {!maps.allowCustom && <p className="hint">This server only plays its own maps.</p>}
+      {maps.error && <div className="status error">{maps.error}</div>}
+    </div>
+  );
+}
 const MAX_PLAYERS = 4;
 
 const CONTROLS: [string, string][] = [
@@ -34,7 +65,7 @@ function ModeCard({ mode, onPlay }: { mode: GameMode; onPlay: () => void }) {
 }
 
 /** Co-op: create a room or join one with its code. */
-function CoopSetup({ lobby, actions }: { lobby: LobbyState; actions: LobbyActions }) {
+function CoopSetup({ lobby, actions, maps }: { lobby: LobbyState; actions: LobbyActions; maps: MapPicker }) {
   const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? '');
   const [code, setCode] = useState('');
   const [mode, setMode] = useState<GameMode>('classic');
@@ -50,6 +81,7 @@ function CoopSetup({ lobby, actions }: { lobby: LobbyState; actions: LobbyAction
       <div className="coopCols">
         <section>
           <h3>Host a game</h3>
+          <MapSelect maps={maps} />
           <div className="modePick" role="radiogroup" aria-label="Mode">
             {(['classic', 'hell'] as const).map(m => (
               <button key={m} role="radio" aria-checked={mode === m} className={m + (mode === m ? ' on' : '')} onClick={() => setMode(m)}>
@@ -76,14 +108,14 @@ function CoopSetup({ lobby, actions }: { lobby: LobbyState; actions: LobbyAction
 }
 
 /** Waiting room: code to share, player slots, start (host) or wait. */
-function Lobby({ lobby, actions }: { lobby: LobbyState; actions: LobbyActions }) {
+function Lobby({ lobby, actions, config }: { lobby: LobbyState; actions: LobbyActions; config: MapsConfig }) {
   const [copied, setCopied] = useState(false);
   const host = lobby.you === lobby.host;
   const copy = () => { navigator.clipboard?.writeText(lobby.code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }, () => {}); };
   const slots = Array.from({ length: MAX_PLAYERS }, (_, i) => lobby.players[i]);
   return (
     <div className="lobby">
-      <div className={'lobbyMode ' + lobby.mode}>{MODES[lobby.mode].label}</div>
+      <div className={'lobbyMode ' + lobby.mode}>{MODES[lobby.mode].label}{lobby.map && <> · {refName(lobby.map, config)}</>}</div>
       <button className="roomCode" onClick={copy} title="Copy the code">
         <small>ROOM CODE</small>
         <b>{lobby.code}</b>
@@ -107,11 +139,11 @@ function Lobby({ lobby, actions }: { lobby: LobbyState; actions: LobbyActions })
   );
 }
 
-export function StartScreen({ hud, game, lobby, actions }: P & { lobby: LobbyState; actions: LobbyActions }) {
+export function StartScreen({ hud, lobby, actions, maps, play: playMap }: P & { lobby: LobbyState; actions: LobbyActions; maps: MapPicker; play(mode: GameMode): void }) {
   const hidden = useHud(hud, s => s.startHidden), cta = useHud(hud, s => s.cta), ready = useHud(hud, s => s.ready);
   const [tab, setTab] = useState<'solo' | 'coop'>('solo');
   const [showKeys, setShowKeys] = useState(false);
-  const play = (mode: GameMode) => { if (ready) game()?.start(mode); };
+  const play = (mode: GameMode) => { if (ready && maps.selected) playMap(mode); };
   const inLobby = lobby.status === 'lobby' || lobby.status === 'started';
   return (
     <div id="start" className={'overlay' + (hidden ? ' hidden' : '')}>
@@ -121,17 +153,20 @@ export function StartScreen({ hud, game, lobby, actions }: P & { lobby: LobbySta
           <p>Hold the line. Barricade the windows, buy weapons off the walls, and survive as many rounds as you can.</p>
         </header>
 
-        {!ready ? <div className="loading"><i />{cta}</div> : inLobby ? <Lobby lobby={lobby} actions={actions} /> : <>
+        {!ready ? <div className="loading"><i />{cta}</div> : inLobby ? <Lobby lobby={lobby} actions={actions} config={maps.config} /> : <>
           <nav className="tabs" role="tablist">
             <button role="tab" aria-selected={tab === 'solo'} className={tab === 'solo' ? 'on' : ''} onClick={() => setTab('solo')}>SOLO</button>
             <button role="tab" aria-selected={tab === 'coop'} className={tab === 'coop' ? 'on' : ''} onClick={() => setTab('coop')}>CO-OP<small>2–4 players</small></button>
           </nav>
           {tab === 'solo'
-            ? <div className="soloModes">
-                <ModeCard mode="classic" onPlay={() => play('classic')} />
-                <ModeCard mode="hell" onPlay={() => play('hell')} />
+            ? <div className="solo">
+                <MapSelect maps={maps} />
+                <div className="soloModes">
+                  <ModeCard mode="classic" onPlay={() => play('classic')} />
+                  <ModeCard mode="hell" onPlay={() => play('hell')} />
+                </div>
               </div>
-            : <CoopSetup lobby={lobby} actions={actions} />}
+            : <CoopSetup lobby={lobby} actions={actions} maps={maps} />}
         </>}
 
         <footer className="menuFoot">

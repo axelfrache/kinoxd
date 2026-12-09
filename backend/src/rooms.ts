@@ -1,10 +1,11 @@
-import { MAX_PLAYERS, NAME_MAX, type ClientMsg, type ErrorReason, type Mode, type PlayerInfo, type ServerMsg } from './protocol.js';
+import { MAX_PLAYERS, NAME_MAX, type ClientMsg, type ErrorReason, type MapRef, type Mode, type PlayerInfo, type ServerMsg } from './protocol.js';
+import { loadMapCatalog, resolveMapRef, type MapCatalog } from './maps.js';
 
 /** A connected client, independent of the transport (a WebSocket in production, a stub in tests). */
 export interface Conn { id: number; send(msg: ServerMsg): void }
 
 interface Member { conn: Conn; name: string; char: number }
-export interface Room { code: string; mode: Mode; host: number; started: boolean; members: Map<number, Member> }
+export interface Room { code: string; mode: Mode; map: MapRef; host: number; started: boolean; members: Map<number, Member> }
 
 // No I/O/0/1 so a code read aloud or off a screen is unambiguous.
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -21,14 +22,14 @@ export function sanitizeName(raw: unknown, fallback: string) {
 export class Rooms {
   private rooms = new Map<string, Room>();
   private byConn = new Map<number, Room>();
-  constructor(private random: () => number = Math.random) {}
+  constructor(private random: () => number = Math.random, private maps: MapCatalog = loadMapCatalog({})) {}
 
   get size() { return this.rooms.size; }
   roomOf(connId: number) { return this.byConn.get(connId); }
 
   handle(conn: Conn, msg: ClientMsg) {
     switch (msg.t) {
-      case 'create': return this.create(conn, msg.name, msg.mode);
+      case 'create': return this.create(conn, msg.name, msg.mode, msg.map);
       case 'join': return this.join(conn, msg.code, msg.name);
       case 'start': return this.start(conn);
       case 'send': return this.relay(conn, msg.to, msg.d);
@@ -54,13 +55,15 @@ export class Rooms {
     for (const [id, m] of room.members) if (id !== except) m.conn.send(msg);
   }
 
-  create(conn: Conn, name: string, mode: Mode) {
+  create(conn: Conn, name: string, mode: Mode, mapRef?: MapRef) {
     if (this.byConn.has(conn.id)) return this.fail(conn, 'in_room');
     if (mode !== 'classic' && mode !== 'hell') return this.fail(conn, 'bad_request');
-    const room: Room = { code: this.newCode(), mode, host: conn.id, started: false, members: new Map() };
+    const map = resolveMapRef(this.maps, mapRef);
+    if (typeof map === 'string') return this.fail(conn, map);
+    const room: Room = { code: this.newCode(), mode, map, host: conn.id, started: false, members: new Map() };
     room.members.set(conn.id, { conn, name: sanitizeName(name, 'Player 1'), char: 0 });
     this.rooms.set(room.code, room); this.byConn.set(conn.id, room);
-    conn.send({ t: 'joined', code: room.code, you: conn.id, host: room.host, mode, players: this.players(room) });
+    conn.send({ t: 'joined', code: room.code, you: conn.id, host: room.host, mode, map, players: this.players(room) });
   }
 
   join(conn: Conn, rawCode: string, name: string) {
@@ -74,7 +77,7 @@ export class Rooms {
     let char = 0; while (used.has(char)) char++;
     room.members.set(conn.id, { conn, name: sanitizeName(name, 'Player ' + (room.members.size + 1)), char });
     this.byConn.set(conn.id, room);
-    conn.send({ t: 'joined', code: room.code, you: conn.id, host: room.host, mode: room.mode, players: this.players(room) });
+    conn.send({ t: 'joined', code: room.code, you: conn.id, host: room.host, mode: room.mode, map: room.map, players: this.players(room) });
     this.broadcast(room, { t: 'players', host: room.host, players: this.players(room) }, conn.id);
   }
 
@@ -84,7 +87,7 @@ export class Rooms {
     if (room.host !== conn.id) return this.fail(conn, 'not_host');
     if (room.started) return;
     room.started = true;
-    this.broadcast(room, { t: 'started', mode: room.mode });
+    this.broadcast(room, { t: 'started', mode: room.mode, map: room.map });
   }
 
   relay(conn: Conn, to: 'all' | 'host' | number, d: unknown) {
@@ -125,7 +128,12 @@ export function parseClientMsg(raw: string): ClientMsg | null {
   if (!m || typeof m !== 'object') return null;
   const o = m as Record<string, unknown>;
   switch (o.t) {
-    case 'create': return typeof o.name === 'string' && (o.mode === 'classic' || o.mode === 'hell') ? { t: 'create', name: o.name, mode: o.mode } : null;
+    case 'create': {
+      if (typeof o.name !== 'string' || (o.mode !== 'classic' && o.mode !== 'hell')) return null;
+      const map = parseMapRef(o.map);
+      if (map === null) return null;
+      return map ? { t: 'create', name: o.name, mode: o.mode, map } : { t: 'create', name: o.name, mode: o.mode };
+    }
     case 'join': return typeof o.code === 'string' && typeof o.name === 'string' ? { t: 'join', code: o.code, name: o.name } : null;
     case 'start': return { t: 'start' };
     case 'leave': return { t: 'leave' };
@@ -136,4 +144,14 @@ export function parseClientMsg(raw: string): ClientMsg | null {
     }
     default: return null;
   }
+}
+
+/** `undefined` when absent, `null` when malformed. */
+function parseMapRef(v: unknown): MapRef | undefined | null {
+  if (v === undefined) return undefined;
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  if (typeof o.id === 'string') return { id: o.id };
+  if (o.custom && typeof o.custom === 'object' && !Array.isArray(o.custom)) return { custom: o.custom as Record<string, unknown> };
+  return null;
 }

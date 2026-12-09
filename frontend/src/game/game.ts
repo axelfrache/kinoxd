@@ -1,9 +1,13 @@
 import * as THREE from 'three';
-import { buildWorld, outlined, collideCircle, type PerkDef, type WallBuy, type Door, type PerkMachine, type GameWindow, type MysteryBox } from './world';
+import { buildWorld, outlined, collideCircle, type WallBuy, type Door, type PerkMachine, type GameWindow, type MysteryBox } from './world';
 import { KnifeView, KNIFE, knifeDip } from './knife';
 import { WEAPONS, BOX_POOL, BOX_WEIGHT, PAP_COST, papDef, buildViewModel, buildGrenadeHand, gunModel, viewScale, adsOffset, viewHip, viewAdsZ, type WeaponDef } from './weapons';
 import { buildTraps, buildPap, makeBolt, type Trap, type Pap, type TrapCtx } from './traps';
 import { loadAll, A } from './assets';
+import { PERKS } from './perks';
+import { FACING_VEC, facingYaw, type MapData } from '../maps/format';
+import { mountPoint } from '../maps/layout';
+import { builtinMap, DEFAULT_MAP_ID } from '../maps/builtin';
 import { createSky, NIGHT_HORIZON, BLOOD_HORIZON } from './sky';
 import { Zombies, type Zombie, type KillOpts, type Target } from './zombies';
 import { Player } from './player';
@@ -28,8 +32,11 @@ interface TFx { m: THREE.Object3D; life: number; max: number; upd?: (k: number, 
 const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
 
 export interface GameApi {
-  /** Solo when `net` is omitted; otherwise a co-op game in the client's room (the room host simulates the zombies). */
-  start(mode: GameMode, net?: NetClient): void; resume(): void; restart(): void; toggleFullscreen(): void; setSens(v: number): void; dispose(): void;
+  /**
+   * Solo when `net` is omitted; otherwise a co-op game in the client's room (the room host simulates the zombies).
+   * Plays `map` (already validated) or the default map.
+   */
+  start(mode: GameMode, net?: NetClient, map?: MapData): void; resume(): void; restart(): void; toggleFullscreen(): void; setSens(v: number): void; dispose(): void;
 }
 
 export async function createGame(container: HTMLElement, hud: HudStore): Promise<GameApi> {
@@ -65,26 +72,32 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
 
   await loadAll(p => { hud.set({ cta: 'LOADING ' + Math.round(p * 100) + '%' }); });
   hud.set({ cta: 'CLICK TO PLAY · FULLSCREEN' });
-  const world = buildWorld(scene);
   const sky = createSky(A.sky); scene.add(sky.mesh);
   moon.position.copy(sky.moonDir).multiplyScalar(50); // moonlight comes from the moon of the panorama
-  world.addWallBuy(WEAPONS.shotgun, new THREE.Vector3(2, 1.5, 9.78), new THREE.Vector3(0, 0, -1));
-  world.addWallBuy(WEAPONS.smg, new THREE.Vector3(-9.78, 1.5, -5), new THREE.Vector3(1, 0, 0));
-  world.addWallBuy(WEAPONS.ar, new THREE.Vector3(14, 1.5, -7.78), new THREE.Vector3(0, 0, 1));
-  const PERKS: Record<string, PerkDef> = {
-    iron:   { id: 'iron',   name: 'COLOSSUS COLA',  desc: 'Max health 250', cost: 2500, color: 0x8a2a24, glow: 0xff7a5a, letter: 'C' },
-    quick:  { id: 'quick',  name: 'LIGHTNING SODA', desc: '2× faster reload', cost: 3000, color: 0x2b6f9a, glow: 0x6fd0ff, letter: 'L' },
-    wind:   { id: 'wind',   name: 'PHOENIX TONIC',  desc: 'Get back up once after dying', cost: 500, color: 0x2f7a4a, glow: 0x7dffa8, letter: 'P' },
-    energy: { id: 'energy', name: 'MARATHON MALT',  desc: 'Sprint +20% · longer, more frequent slides', cost: 2000, color: 0x9a7a1a, glow: 0xffd24a, letter: 'M' },
-    double: { id: 'double', name: 'RAPID FIZZ',     desc: 'Fire rate +33% · bullet damage ×2', cost: 2000, color: 0x8a4a1a, glow: 0xff9a3a, letter: 'R' },
+  /** Everything a map puts in the scene, under one group so another map can replace it before a game. */
+  function buildLevel(map: MapData) {
+    const root = new THREE.Group(); scene.add(root);
+    const world = buildWorld(root, map);
+    for (const o of map.objects) {
+      if (o.kind === 'wallbuy') {
+        const [x, z] = mountPoint(o), n = FACING_VEC[o.facing];
+        world.addWallBuy(WEAPONS[o.weapon], new THREE.Vector3(x, 1.5, z), new THREE.Vector3(n[0], 0, n[1]));
+      } else if (o.kind === 'perk') world.addPerk(PERKS[o.perk], o.at[0], o.at[1]);
+    }
+    const oc = map.objects.find(o => o.kind === 'overclock')!; // required by the validator
+    const papM = buildPap(root, world, oc.at[0], oc.at[1], facingYaw(oc.facing));
+    const traps = buildTraps(root, world, map);
+    const spawns = map.objects.flatMap(o => o.kind === 'spawn' ? [o.at] : []);
+    return { map, root, world, papM, traps, spawns };
+  }
+  let level = buildLevel(builtinMap(DEFAULT_MAP_ID)!);
+  let { world, papM, traps } = level;
+  /** Where player `char` (0-3) starts: one spawn each, or side by side around the only one. */
+  const spawnPoint = (char: number) => {
+    const sp = level.spawns, [x, z] = sp[char % sp.length];
+    return new THREE.Vector3(x + (sp.length === 1 ? char - 1.5 : 0), 0, z);
   };
-  world.addPerk(PERKS.quick, 8.4, -8.5);
-  world.addPerk(PERKS.wind, -8.4, 8.5);
-  world.addPerk(PERKS.energy, -8.5, -8.6);
-  world.addPerk(PERKS.iron, 24.5, 6.5);
-  world.addPerk(PERKS.double, 14.6, 7.3);
-  const papM = buildPap(scene, world, 10.75, -5, Math.PI / 2);
-  const traps = buildTraps(scene, world);
+  const myChar = () => net?.state.players.find(pl => pl.id === net!.state.you)?.char ?? 0;
 
   const zombies = new Zombies(scene, world, sfx);
   const player = new Player(camera);
@@ -838,7 +851,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   function getUp(hpFrac: number) {
     life.st = 0; player.alive = true; player.down = false; player.hp = player.maxHp * hpFrac; player.invuln = 2;
   }
-  function respawn() { getUp(1); player.pos.set(0, 0, 3); player.vy = 0; banner('BACK IN THE FIGHT', '', 2); }
+  function respawn() { getUp(1); player.pos.copy(spawnPoint(myChar())); player.vy = 0; banner('BACK IN THE FIGHT', '', 2); }
   function updateLife(dt: number) {
     if (life.st === 1) {
       life.bleedT -= dt;
@@ -886,8 +899,13 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   });
   canvas.style.cursor = 'none';
   let started = false;
-  function start(mode: GameMode, client?: NetClient) {
+  function start(mode: GameMode, client?: NetClient, map?: MapData) {
     if (started) return; started = true;
+    if (map && JSON.stringify(map) !== JSON.stringify(level.map)) {
+      scene.remove(level.root);
+      level = buildLevel(map); ({ world, papM, traps } = level); zombies.world = world;
+    }
+    player.pos.copy(spawnPoint(0));
     rules = MODES[mode];
     zombies.lod = { outlineDist: rules.outlineDist, animDist: rules.animDist };
     if (!rules.perks) world.removePerks();
@@ -899,7 +917,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
       client.onPlayers = syncPeers;
       client.onClosed = reason => { banner(reason === 'host_left' ? 'THE HOST LEFT' : 'CONNECTION LOST', 'Game over', 4); gameOver(); };
       const me = client.state.players.find(pl => pl.id === client.state.you);
-      player.pos.set(-1.5 + (me?.char ?? 0), 0, 3); // side by side at the start
+      player.pos.copy(spawnPoint(me?.char ?? 0));
       syncPeers(client.state.players);
       avatars.load().then(() => syncPeers(net?.state.players ?? []));
     }

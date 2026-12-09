@@ -1,18 +1,23 @@
 // ---------- Lobby / relay envelope (keep in sync with backend/src/protocol.ts) ----------
 export type Mode = 'classic' | 'hell';
 export interface PlayerInfo { id: number; name: string; char: number }
+/** A room's map: one the server offers or the game ships with (by id), or a player's own map carried whole. */
+export type MapRef = { id: string } | { custom: unknown };
+export interface MapInfo { id: string; name: string; author?: string }
+/** `GET /api/maps`: which maps this server offers. */
+export interface MapsConfig { allowCustom: boolean; builtin: 'all' | string[]; default: string; maps: MapInfo[] }
 
 export type ClientMsg =
-  | { t: 'create'; name: string; mode: Mode }
+  | { t: 'create'; name: string; mode: Mode; map?: MapRef }
   | { t: 'join'; code: string; name: string }
   | { t: 'start' }
   | { t: 'send'; to: 'all' | 'host' | number; d: GameMsg }
   | { t: 'leave' };
 
 export type ServerMsg =
-  | { t: 'joined'; code: string; you: number; host: number; mode: Mode; players: PlayerInfo[] }
+  | { t: 'joined'; code: string; you: number; host: number; mode: Mode; map: MapRef; players: PlayerInfo[] }
   | { t: 'players'; host: number; players: PlayerInfo[] }
-  | { t: 'started'; mode: Mode }
+  | { t: 'started'; mode: Mode; map: MapRef }
   | { t: 'msg'; from: number; d: GameMsg }
   | { t: 'error'; reason: string }
   | { t: 'closed'; reason: 'host_left' };

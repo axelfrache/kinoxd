@@ -57,8 +57,8 @@ describe('Rooms', () => {
     rooms.start(a.conn);
     expect(a.last()).toEqual({ t: 'error', reason: 'not_host' });
     rooms.start(host.conn);
-    expect(host.last()).toEqual({ t: 'started', mode: 'classic' });
-    expect(a.last()).toEqual({ t: 'started', mode: 'classic' });
+    expect(host.last()).toEqual({ t: 'started', mode: 'classic', map: { id: 'bunker' } });
+    expect(a.last()).toEqual({ t: 'started', mode: 'classic', map: { id: 'bunker' } });
   });
 
   it('relays to everyone else, to the host, or to one player, stamping the sender', () => {
