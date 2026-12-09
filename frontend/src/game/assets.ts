@@ -26,6 +26,11 @@ const MODELS = {
   streetLight: 'Environment/glTF/StreetLights.gltf', hydrant: 'Environment/glTF/FireHydrant.gltf', waterTower: 'Environment/glTF/WaterTower.gltf',
   sign: 'Environment/glTF/TownSign.gltf', truck: 'Vehicles/glTF/Vehicle_Truck.gltf', pickup: 'Vehicles/glTF/Vehicle_Pickup.gltf',
   sports: 'Vehicles/glTF/Vehicle_Sports_Armored.gltf',
+  // exterior decor (night street around the bunker)
+  streetTurn: 'Environment/glTF/Street_Turn.gltf', streetCrack2: 'Environment/glTF/Street_Straight_Crack2.gltf',
+  trafficLight: 'Environment/glTF/TrafficLight_1.gltf', cone2: 'Environment/glTF/TrafficCone_2.gltf',
+  wheel: 'Environment/glTF/Wheel.gltf', crate: 'Environment/glTF/Chest.gltf',
+  truckA: 'Vehicles/glTF/Vehicle_Truck_Armored.gltf', pickupA: 'Vehicles/glTF/Vehicle_Pickup_Armored.gltf', sportsCar: 'Vehicles/glTF/Vehicle_Sports.gltf',
 } as const;
 const TEXTURES = {
   wallA: 'wall_yellow_pattern_panel_damaged', wallA2: 'wall_yellow_pattern_panel', wallB: 'wall_blue_stripes_panel_damaged',
@@ -37,9 +42,11 @@ export type ModelKey = keyof typeof MODELS;
 export type TexKey = keyof typeof TEXTURES;
 export interface LoadedModel { scene: THREE.Object3D; clips: THREE.AnimationClip[]; skinned: boolean }
 
-export const A: { models: Partial<Record<ModelKey, LoadedModel>>; tex: Record<TexKey, THREE.Texture> } = {
-  models: {}, tex: {} as Record<TexKey, THREE.Texture>,
+export const A: { models: Partial<Record<ModelKey, LoadedModel>>; tex: Record<TexKey, THREE.Texture>; sky: THREE.Texture | null } = {
+  models: {}, tex: {} as Record<TexKey, THREE.Texture>, sky: null,
 };
+/** Night sky panorama (Kenney Skyboxes, CC0), equirectangular 2:1. */
+const SKY = U + 'Sky/skybox-night.jpg';
 
 const outlineMats = new Map<number, THREE.MeshBasicMaterial>();
 function outlineMat(th: number) {
@@ -85,7 +92,7 @@ function prepMaterials(root: THREE.Object3D) {
 }
 
 export async function loadAll(onProgress?: (p: number) => void) {
-  const keys = Object.keys(MODELS) as ModelKey[], tkeys = Object.keys(TEXTURES) as TexKey[], total = keys.length + tkeys.length;
+  const keys = Object.keys(MODELS) as ModelKey[], tkeys = Object.keys(TEXTURES) as TexKey[], total = keys.length + tkeys.length + 1;
   let done = 0; const tick = () => onProgress && onProgress(++done / total);
   await Promise.all([
     ...keys.map(k => loader.loadAsync(U + MODELS[k]).then(g => {
@@ -99,6 +106,8 @@ export async function loadAll(onProgress?: (p: number) => void) {
       t.magFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
       A.tex[k] = t; tick();
     })),
+    texLoader.loadAsync(SKY).then(t => { t.colorSpace = THREE.SRGBColorSpace; A.sky = t; tick(); })
+      .catch(e => { console.warn('sky failed', e); tick(); }),
   ]);
   return A;
 }

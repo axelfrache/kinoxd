@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { buildWorld, outlined, collideCircle, type PerkDef, type WallBuy, type Door, type PerkMachine, type GameWindow, type MysteryBox } from './world';
 import { WEAPONS, BOX_POOL, BOX_WEIGHT, PAP_COST, papDef, buildViewModel, buildKnife, buildGrenadeHand, gunModel, viewScale, adsOffset, viewHip, viewAdsZ, type WeaponDef } from './weapons';
 import { buildTraps, buildPap, makeBolt, type Trap, type Pap, type TrapCtx } from './traps';
-import { loadAll } from './assets';
+import { loadAll, A } from './assets';
+import { createSky, NIGHT_HORIZON, BLOOD_HORIZON } from './sky';
 import { Zombies, type Zombie, type KillOpts, type Target } from './zombies';
 import { Player } from './player';
 import { pierce } from './penetration';
@@ -46,12 +47,12 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); renderer.setSize(innerWidth, innerHeight); renderer.autoClear = false;
   container.appendChild(renderer.domElement);
-  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0b0e15); scene.fog = new THREE.Fog(0x0b0e15, 18, 70);
+  const scene = new THREE.Scene(); scene.background = NIGHT_HORIZON.clone(); scene.fog = new THREE.Fog(NIGHT_HORIZON.getHex(), 22, 95);
   const bg = scene.background as THREE.Color, fog = scene.fog as THREE.Fog;
-  const SKY = new THREE.Color(0x0b0e15), BLOOD_SKY = new THREE.Color(0x2a0b0b);
+  let bloodK = 0; // 0 → 1 while a dog round turns the sky red
   const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 200); camera.rotation.order = 'YXZ';
-  scene.add(new THREE.HemisphereLight(0x8090b8, 0x2a2520, 0.75));
-  const moon = new THREE.DirectionalLight(0x9fb4e6, 0.55); moon.position.set(-20, 30, 10); scene.add(moon);
+  scene.add(new THREE.HemisphereLight(0x7f8fc4, 0x2a2520, 0.75));
+  const moon = new THREE.DirectionalLight(0xa9bcf0, 0.6); scene.add(moon);
   const vScene = new THREE.Scene(), vCam = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.01, 10);
   vScene.add(new THREE.HemisphereLight(0xdfe6ff, 0x3a332c, 2.2));
   const vd = new THREE.DirectionalLight(0xffffff, 1.2); vd.position.set(1, 2, 1); vScene.add(vd);
@@ -64,6 +65,8 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
   await loadAll(p => { hud.set({ cta: 'LOADING ' + Math.round(p * 100) + '%' }); });
   hud.set({ cta: 'CLICK TO PLAY · FULLSCREEN' });
   const world = buildWorld(scene);
+  const sky = createSky(A.sky); scene.add(sky.mesh);
+  moon.position.copy(sky.moonDir).multiplyScalar(50); // moonlight comes from the moon of the panorama
   world.addWallBuy(WEAPONS.shotgun, new THREE.Vector3(2, 1.5, 9.78), new THREE.Vector3(0, 0, -1));
   world.addWallBuy(WEAPONS.smg, new THREE.Vector3(-9.78, 1.5, -5), new THREE.Vector3(1, 0, 0));
   world.addWallBuy(WEAPONS.ar, new THREE.Vector3(14, 1.5, -7.78), new THREE.Vector3(0, 0, 1));
@@ -1110,8 +1113,8 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
       updateDrops(dt); updateFx(dt); updateBox(dt);
       updateNades(dt); updateShots(dt); updatePap(dt); traps.update(dt, trapCtx, G.time);
       spawnLight.intensity = Math.max(0, spawnLight.intensity - dt * 80);
-      const sky = G.dogRound && G.inRound ? BLOOD_SKY : SKY;
-      bg.lerp(sky, dt * 1.5); fog.color.lerp(sky, dt * 1.5);
+      bloodK += ((G.dogRound && G.inRound ? 1 : 0) - bloodK) * Math.min(1, dt * 1.5);
+      bg.copy(NIGHT_HORIZON).lerp(BLOOD_HORIZON, bloodK); fog.color.copy(bg);
       flashLight.intensity = G.flashT > 0 ? 12 : 0; flashLight.position.copy(camera.position);
       const tf = player.ads ? 55 : player.slideT > 0 ? 86 : player.sprinting ? 82 : 75;
       if (Math.abs(camera.fov - tf) > 0.1) { camera.fov += (tf - camera.fov) * Math.min(1, dt * 12); camera.updateProjectionMatrix(); }
@@ -1127,6 +1130,7 @@ export async function createGame(container: HTMLElement, hud: HudStore): Promise
       camera.lookAt(0, 1.2, 0);
     }
     if (!draw) return;
+    sky.update(camera.position, bloodK);
     renderer.clear(); renderer.render(scene, camera);
     if (G.state === 'play') { renderer.clearDepth(); renderer.render(vScene, vCam); }
   }
