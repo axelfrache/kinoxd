@@ -15,10 +15,11 @@ import { customMaps, deleteCustomMap, saveCustomMap } from '../maps/catalog';
 const DRAFT_KEY = 'kinoxd.editor';
 const HISTORY = 100;
 
-type Tool = 'select' | 'room' | 'window' | 'door' | 'stairs' | 'spawn' | 'perk' | 'wallbuy' | 'box' | 'overclock' | 'trap' | 'prop' | 'erase';
+type Tool = 'select' | 'room' | 'void' | 'window' | 'door' | 'stairs' | 'spawn' | 'perk' | 'wallbuy' | 'box' | 'overclock' | 'trap' | 'prop' | 'erase';
 const TOOLS: { id: Tool; label: string; key: string; hint: string }[] = [
   { id: 'select', label: 'Select', key: 'V', hint: 'Click to select, drag to move. Drag a room corner to resize it. Right-drag or middle-drag to pan, wheel to zoom.' },
   { id: 'room', label: 'Room', key: 'B', hint: 'Drag a rectangle. Rooms that share an edge share a wall: cut a door in it.' },
+  { id: 'void', label: 'Void', key: 'H', hint: 'Upstairs: drag a rectangle in a room to open its floor onto the room below (a mezzanine, a double-height hall). It gets a railing unless players may drop through.' },
   { id: 'window', label: 'Window', key: 'W', hint: 'Click an outside wall of the ground floor. Zombies climb in through windows, then take the stairs.' },
   { id: 'door', label: 'Door', key: 'D', hint: 'Click a wall between two rooms. Players buy doors to open the rooms behind.' },
   { id: 'stairs', label: 'Stairs', key: 'S', hint: 'Click in a room: the flight climbs (arrow) to a room drawn over it on the floor above. Q turns it. Give it a price to close it until bought.' },
@@ -32,11 +33,12 @@ const TOOLS: { id: Tool; label: string; key: string; hint: string }[] = [
   { id: 'erase', label: 'Erase', key: 'E', hint: 'Click something to delete it.' },
 ];
 
-type Sel = { t: 'room' | 'opening' | 'object' | 'switch'; i: number };
+/** What is selected: index `i` in its list (for a void, `i` is its room and `j` the void in it). */
+type Sel = { t: 'room' | 'opening' | 'object' | 'switch' | 'void'; i: number; j?: number };
 interface View { cx: number; cz: number; s: number }
 type Drag =
   | { k: 'pan'; x: number; y: number; v: View }
-  | { k: 'newRoom'; a: Vec2; b: Vec2 }
+  | { k: 'newRoom'; a: Vec2; b: Vec2; void?: boolean }
   | { k: 'move'; sel: Sel; start: Vec2; base: MapData; moved: boolean }
   | { k: 'corner'; i: number; corner: [0 | 2, 1 | 3]; base: MapData };
 
@@ -189,6 +191,12 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
       const along = w.w.alongX ? p[0] - o.at[0] : p[1] - o.at[1], across = w.w.alongX ? p[1] - o.at[1] : p[0] - o.at[0];
       if (Math.abs(along) <= o.width / 2 && Math.abs(across) < 0.5) return { t: 'opening', i };
     }
+    for (let i = map.rooms.length - 1; i >= 0; i--) {
+      const r = map.rooms[i];
+      if (!onFloor(r)) continue;
+      const j = (r.voids ?? []).findIndex(v => insideRect(v.rect, p[0], p[1]));
+      if (j >= 0) return { t: 'void', i, j };
+    }
     let best: Sel | null = null, area = Infinity;
     map.rooms.forEach((r, i) => {
       if (!onFloor(r)) return;
@@ -263,7 +271,8 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
 
   function erase(s: Sel) {
     edit(m => {
-      if (s.t === 'room') m.rooms.splice(s.i, 1);
+      if (s.t === 'void') { const r = m.rooms[s.i]; r.voids!.splice(s.j!, 1); if (!r.voids!.length) delete r.voids; }
+      else if (s.t === 'room') m.rooms.splice(s.i, 1);
       else if (s.t === 'opening') m.openings.splice(s.i, 1);
       else m.objects.splice(s.i, 1);
     });
@@ -281,6 +290,7 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
       const shift = (q: Vec2): Vec2 => [r3(q[0] + dx), r3(q[1] + dz)];
       r.rect = [r3(x1 + dx), r3(z1 + dz), r3(x2 + dx), r3(z2 + dz)];
       if (r.lights) r.lights = r.lights.map(shift);
+      if (r.voids) r.voids = r.voids.map((v, j) => { const b = d.base.rooms[s.i].voids![j].rect; return { ...v, rect: [r3(b[0] + dx), r3(b[1] + dz), r3(b[2] + dx), r3(b[3] + dz)] }; });
       // what is in the room or on its walls moves with it
       const f = floorOf(r);
       n.openings.forEach((o, i) => { if (floorOf(o) === f && inside(d.base.openings[i].at)) o.at = shift(d.base.openings[i].at); });
@@ -290,6 +300,10 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
         if ('at' in o && 'at' in b && inside(b.at)) o.at = shift(b.at);
         if (o.kind === 'trap' && b.kind === 'trap' && inside(b.switch.at)) o.switch.at = shift(b.switch.at);
       });
+    } else if (s.t === 'void') {
+      const v = n.rooms[s.i].voids![s.j!], b = d.base.rooms[s.i].voids![s.j!].rect;
+      const dx = snap(p[0] - d.start[0], 0.5), dz = snap(p[1] - d.start[1], 0.5);
+      v.rect = [r3(b[0] + dx), r3(b[1] + dz), r3(b[2] + dx), r3(b[3] + dz)];
     } else if (s.t === 'opening') {
       const w = nearestWall(pieces, p, 1.5);
       if (w) n.openings[s.i].at = onWall(w.w, snap(w.along, 0.25));
@@ -318,6 +332,10 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
     if (e.button === 1 || e.button === 2) { setDrag({ k: 'pan', x: e.clientX, y: e.clientY, v: view }); return; }
     if (e.button !== 0) return;
     if (tool === 'room') { const a = snapP(p, 0.5); setDrag({ k: 'newRoom', a, b: a }); return; }
+    if (tool === 'void') {
+      if (!floor) { setNotice('Voids open an upstairs floor onto the room below: switch to the 1st floor'); return; }
+      const a = snapP(p, 0.5); setDrag({ k: 'newRoom', a, b: a, void: true }); return;
+    }
     if (tool === 'erase') { const h = hit(p); if (h) erase(h.t === 'switch' ? { t: 'object', i: h.i } : h); return; }
     if (tool !== 'select') { place(p); return; }
     const c = cornerHit(p);
@@ -347,7 +365,18 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
   }
   function onPointerUp(e: RPointerEvent<SVGSVGElement>) {
     const drag = dragRef.current, map = mapRef.current;
-    if (drag?.k === 'newRoom') {
+    if (drag?.k === 'newRoom' && drag.void) {
+      const a = drag.a, b = snapP(toWorld(e.clientX, e.clientY), 0.5), rect: Rect = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+      const i = map.rooms.findIndex(r => floorOf(r) === floor && insideRect(r.rect, (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2));
+      if (rect[2] - rect[0] < 1 || rect[3] - rect[1] < 1) { if (rect[2] > rect[0] || rect[3] > rect[1]) setNotice('Voids are 1 m wide at least'); }
+      else if (i < 0) setNotice('Draw the void inside a room of this floor');
+      else {
+        const n = clone(map), r = n.rooms[i];
+        const c: Rect = [Math.max(rect[0], r.rect[0]), Math.max(rect[1], r.rect[1]), Math.min(rect[2], r.rect[2]), Math.min(rect[3], r.rect[3])]; // kept inside the room
+        r.voids = [...(r.voids ?? []), { rect: c }];
+        commit(n, map); setSel({ t: 'void', i, j: r.voids.length - 1 });
+      }
+    } else if (drag?.k === 'newRoom') {
       const a = drag.a, b = snapP(toWorld(e.clientX, e.clientY), 0.5), rect: Rect = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
       if (rect[2] - rect[0] >= LIMITS.roomMin && rect[3] - rect[1] >= LIMITS.roomMin) {
         const id = nextRoomId(map);
@@ -424,6 +453,7 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
   const px = 1 / view.s; // one screen pixel, in metres
   const selRoom = sel?.t === 'room' ? map.rooms[sel.i] : null;
   const selOpening = sel?.t === 'opening' ? map.openings[sel.i] : null;
+  const selVoid = sel?.t === 'void' ? map.rooms[sel.i]?.voids?.[sel.j!] ?? null : null;
   const selObject = sel && (sel.t === 'object' || sel.t === 'switch') ? map.objects[sel.i] : null;
   const isSel = (t: Sel['t'], i: number) => sel?.t === t && sel.i === i;
   const gridLines = useMemo(() => {
@@ -549,6 +579,13 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
             {tl && <text className="roomName" x={(x1 + x2) / 2} y={z1 + 0.9}>{r.name}{r.start ? ' ★' : ''}</text>}
           </g>;
         })}
+        {map.rooms.flatMap((r, i) => (r.voids ?? []).map((v, j) => {
+          const [x1, z1, x2, z2] = v.rect, f = floorOf(r);
+          if (f === floor) return <g key={`v${i}-${j}`} className={'void' + (v.drop ? ' drop' : '') + (isSel('void', i) && sel?.j === j ? ' sel' : '')}>
+            <rect x={x1} y={z1} width={x2 - x1} height={z2 - z1} />{tl && <text className="small" x={(x1 + x2) / 2} y={(z1 + z2) / 2}>{v.drop ? 'VOID · DROP' : 'VOID'}</text>}</g>;
+          if (f === floor + 1) return <rect key={`v${i}-${j}`} className="openAbove" x={x1} y={z1} width={x2 - x1} height={z2 - z1} />;
+          return null;
+        }))}
         {pieces.map((w, i) => {
           const segs: ReactNode[] = [], t = WALL_T;
           const box = (a: number, b: number, cls: string, k: string) => segs.push(w.alongX
@@ -571,7 +608,7 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
         })}
         {selRoom && ([0, 2] as const).flatMap(cx => ([1, 3] as const).map(cz =>
           <rect key={cx + '' + cz} className="handle" x={selRoom.rect[cx] - 5 * px} y={selRoom.rect[cz] - 5 * px} width={10 * px} height={10 * px} />))}
-        {newRoom && <rect className="newRoom" x={Math.min(newRoom.a[0], newRoom.b[0])} y={Math.min(newRoom.a[1], newRoom.b[1])}
+        {newRoom && <rect className={newRoom.void ? 'newRoom void' : 'newRoom'} x={Math.min(newRoom.a[0], newRoom.b[0])} y={Math.min(newRoom.a[1], newRoom.b[1])}
           width={Math.abs(newRoom.b[0] - newRoom.a[0])} height={Math.abs(newRoom.b[1] - newRoom.a[1])} />}
       </svg>
 
@@ -599,6 +636,16 @@ export function MapEditor({ allowPlay, onClose, onPlay, onLibrary }: {
           </div>
           <p className="hint">{FLOOR_LABELS[floorOf(selRoom)]} · {r3(selRoom.rect[2] - selRoom.rect[0])} × {r3(selRoom.rect[3] - selRoom.rect[1])} m{selRoom.lights ? ` · ${selRoom.lights.length} placed lights` : ' · lights spread automatically'}</p>
           <button className="edBtn danger" onClick={() => erase(sel!)}>Delete room</button>
+        </section>}
+
+        {selVoid && <section>
+          <h4>Void</h4>
+          <div className="edRow">
+            {(['X min', 'Z min', 'X max', 'Z max'] as const).map((l, k) => <span key={l}>{field(l, numIn(selVoid.rect[k], v => edit(m => { m.rooms[sel!.i].voids![sel!.j!].rect[k] = v; }), 0.5))}</span>)}
+          </div>
+          <label className="edCheck"><input type="checkbox" checked={!!selVoid.drop} onChange={e => edit(m => { const v = m.rooms[sel!.i].voids![sel!.j!]; if (e.target.checked) v.drop = true; else delete v.drop; })} />No railing: players may drop through (zombies still take the stairs)</label>
+          <p className="hint">In {map.rooms[sel!.i].name} · {r3(selVoid.rect[2] - selVoid.rect[0])} × {r3(selVoid.rect[3] - selVoid.rect[1])} m. Drag it to move it.</p>
+          <button className="edBtn danger" onClick={() => erase(sel!)}>Delete void</button>
         </section>}
 
         {selOpening && <section>

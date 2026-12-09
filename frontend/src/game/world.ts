@@ -5,7 +5,7 @@ import { buildExterior, groundTexture } from './exterior';
 import type { PerkDef } from './perks';
 export type { PerkDef };
 import { FACING_VEC, facingYaw, floorOf, STAIRS, type MapData, type Theme, type Vec2 } from '../maps/format';
-import { computeWalls, FLOOR_H, floorY, insideRect, roomLights, stairsGeom, stairsRooms, WALL_H, WALL_T, type WallGap, type WallPiece } from '../maps/layout';
+import { computeWalls, FLOOR_H, floorY, insideRect, mapVoids, overlapRect, roomLights, stairsGeom, stairsRooms, WALL_H, WALL_T, type WallGap, type WallPiece } from '../maps/layout';
 export { INK };
 
 const lineMat = new THREE.LineBasicMaterial({ color: INK });
@@ -125,6 +125,10 @@ export interface World {
   stairs: Stairs[];
   /** The flights as obstacles, for zombies that are not taking them. */
   stairBlocks: Collider[];
+  /** Voids upstairs as obstacles for zombies (they take the stairs, even where players may drop). */
+  voidBlocks: Collider[];
+  /** The floor of floor `f` is open at (x, z) (stairs climbing through it, or a void). */
+  holeAt(x: number, z: number, f: number): boolean;
   room(id: RoomId): Room;
   /** Room at (x, z) on the floor of a body standing at height `y` (ground floor by default). */
   roomAt(x: number, z: number, y?: number): Room | null;
@@ -157,7 +161,7 @@ const THEME_LOOK: Record<Theme, { wall: TexKey; wallTint?: number; floor: TexKey
  * Perks, wall buys, the Overclock machine and traps are added by the game from the same map.
  */
 export function buildWorld(scene: THREE.Object3D, map: MapData): World {
-  const W = { colliders: [], solids: [], windows: [], doors: [], wallBuys: [], perks: [], rooms: [], lights: [], blood: [], stairs: [], stairBlocks: [] } as unknown as World;
+  const W = { colliders: [], solids: [], windows: [], doors: [], wallBuys: [], perks: [], rooms: [], lights: [], blood: [], stairs: [], stairBlocks: [], voidBlocks: [] } as unknown as World;
   const H = WALL_H, T = WALL_T;
   for (const r of map.rooms) W.rooms.push({ id: r.id, name: r.name, minX: r.rect[0], minZ: r.rect[1], maxX: r.rect[2], maxZ: r.rect[3], open: !!r.start, floor: floorOf(r), y: floorY(floorOf(r)) });
   W.room = id => W.rooms.find(r => r.id === id)!;
@@ -167,8 +171,8 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
     for (const r of W.rooms) if (r.y <= y + 1 && inRoom(r, x, z) && (!best || r.y > best.y)) best = r;
     return best;
   };
-  /** The floor of `f` is open at (x, z): stairs from the floor below climb through it. */
-  const holeAt = (x: number, z: number, f: number) => W.stairs.some(s => s.floor + 1 === f && insideRect(s.rect, x, z));
+  const voids = mapVoids(map);
+  const holeAt = W.holeAt = (x, z, f) => W.stairs.some(s => s.floor + 1 === f && insideRect(s.rect, x, z)) || voids.some(v => v.floor === f && insideRect(v.rect, x, z));
   W.groundAt = (x, z, y) => {
     const lim = y + 0.55; // what is no higher than a step up
     let g = 0;
@@ -275,26 +279,42 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
     W.lights.push({ l, p, base: intensity, flicker: Math.random() < 0.35, t: Math.random() * 10 });
   };
   const flights = map.objects.flatMap(o => o.kind === 'stairs' ? [stairsGeom(o)] : []);
-  /** A floor (facing up) or ceiling (facing down) over `rect`, open where stairs climb through it. */
-  const slab = (rect: [number, number, number, number], holes: [number, number, number, number][], y: number, mat: THREE.Material, down: boolean) => {
-    const k = down ? 1 : -1; // shape y is world z (ceiling) or -z (floor, turned the other way)
-    const ring = (r: [number, number, number, number], path: THREE.Path) => {
-      path.moveTo(r[0], r[1] * k); path.lineTo(r[2], r[1] * k); path.lineTo(r[2], r[3] * k); path.lineTo(r[0], r[3] * k); path.lineTo(r[0], r[1] * k);
-    };
-    const shape = new THREE.Shape(); ring(rect, shape);
-    for (const h of holes) { const hole = new THREE.Path(); ring(h, hole); shape.holes.push(hole); }
-    const m = new THREE.Mesh(new THREE.ShapeGeometry(shape), mat);
-    m.rotation.x = down ? Math.PI / 2 : -Math.PI / 2; m.position.y = y; scene.add(m); return m;
+  type R4 = [number, number, number, number];
+  /**
+   * A floor (facing up) or ceiling (facing down) over `rect`, open over the holes (stairwells, voids): the rectangle is
+   * cut into a grid on the holes' edges and the cells outside every hole are kept. Texture coordinates are in metres.
+   */
+  const slab = (rect: R4, holes: R4[], y: number, mat: THREE.Material, down: boolean) => {
+    const cut = holes.map(h => [Math.max(h[0], rect[0]), Math.max(h[1], rect[1]), Math.min(h[2], rect[2]), Math.min(h[3], rect[3])] as R4).filter(h => h[0] < h[2] && h[1] < h[3]);
+    const xs = [...new Set([rect[0], rect[2], ...cut.flatMap(h => [h[0], h[2]])])].sort((a, b) => a - b);
+    const zs = [...new Set([rect[1], rect[3], ...cut.flatMap(h => [h[1], h[3]])])].sort((a, b) => a - b);
+    const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+    for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < zs.length - 1; j++) {
+      const ax = xs[i], bx = xs[i + 1], az = zs[j], bz = zs[j + 1], mx = (ax + bx) / 2, mz = (az + bz) / 2;
+      if (cut.some(h => insideRect(h, mx, mz))) continue;
+      const n = pos.length / 3;
+      for (const [x, z] of [[ax, az], [bx, az], [bx, bz], [ax, bz]]) { pos.push(x, 0, z); uv.push(x, z); }
+      if (down) idx.push(n, n + 1, n + 2, n, n + 2, n + 3); else idx.push(n, n + 2, n + 1, n, n + 3, n + 2);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx); geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, mat); m.position.y = y; scene.add(m); return m;
   };
   for (const r of map.rooms) {
     const [x1, z1, x2, z2] = r.rect, f = floorOf(r), y = floorY(f), L = THEME_LOOK[r.theme];
-    const holesIn = (from: number) => flights.filter(g => g.floor === from && insideRect(r.rect, (g.rect[0] + g.rect[2]) / 2, (g.rect[1] + g.rect[3]) / 2)).map(g => g.rect);
+    // floor `from` + 1 is open over the stairs that start on floor `from`, and over the voids of floor `from` + 1
+    const holesIn = (from: number) => [
+      ...flights.filter(g => g.floor === from && overlapRect(r.rect, g.rect)).map(g => g.rect),
+      ...voids.filter(v => v.floor === from + 1 && overlapRect(r.rect, v.rect)).map(v => v.rect),
+    ];
     const floorMat = new THREE.MeshLambertMaterial({ map: repeatTex(L.floor, 1 / 1.6, 1 / 1.6), color: L.floorTint ?? 0xffffff, side: f ? THREE.DoubleSide : THREE.FrontSide });
     const fl = slab(r.rect, holesIn(f - 1), y, floorMat, false);
     if (f) W.solids.push(fl); // upstairs floors stop bullets
     slab([x1 - T / 2, z1 - T / 2, x2 + T / 2, z2 + T / 2], holesIn(f), y + H, new THREE.MeshLambertMaterial({ map: repeatTex('ceil', 1 / 1.6, 1 / 1.6), color: L.ceil }), true);
     for (const [x, z] of roomLights(r)) {
-      if (flights.some(g => g.floor === f && insideRect(g.rect, x, z, 0.8))) continue; // no lamp over a stairwell
+      // no lamp over a stairwell or a void (there is no ceiling there)
+      if (flights.some(g => g.floor === f && insideRect(g.rect, x, z, 0.8)) || voids.some(v => v.floor === f + 1 && insideRect(v.rect, x, z, 0.8))) continue;
       ceilLight(x, z, y, L.light, L.intensity);
     }
   }
@@ -399,6 +419,34 @@ export function buildWorld(scene: THREE.Object3D, map: MapData): World {
   };
   for (const o of map.objects) if (o.kind === 'stairs') buildStairs(o);
   spreadOpen();
+  for (const v of voids) buildVoid(v);
+
+  /** The edge of a void: a slab edge under the floor, and a railing on the sides away from the room's walls (unless players may drop). */
+  function buildVoid(v: ReturnType<typeof mapVoids>[number]) {
+    const y = floorY(v.floor), [x1, z1, x2, z2] = v.rect, rr = v.room.rect, t = 0.08;
+    const edgeMat = new THREE.MeshLambertMaterial({ color: 0x5a544c });
+    const railMat = new THREE.MeshLambertMaterial({ color: 0x2b2b2b });
+    const add = (ax: number, az: number, bx: number, bz: number, ya: number, yb: number, mat: THREE.Material) => {
+      const m = outlined(new THREE.BoxGeometry(Math.max(t, bx - ax), yb - ya, Math.max(t, bz - az)), mat);
+      m.position.set((ax + bx) / 2, (ya + yb) / 2, (az + bz) / 2); scene.add(m); return m;
+    };
+    const edges: [number, number, number, number, boolean][] = [ // ax, az, bx, bz, against a wall
+      [x1, z1, x2, z1, Math.abs(z1 - rr[1]) < 1e-3], [x1, z2, x2, z2, Math.abs(z2 - rr[3]) < 1e-3],
+      [x1, z1, x1, z2, Math.abs(x1 - rr[0]) < 1e-3], [x2, z1, x2, z2, Math.abs(x2 - rr[2]) < 1e-3],
+    ];
+    for (const [ax, az, bx, bz, wall] of edges) {
+      if (wall) continue;
+      add(ax - t / 2, az - t / 2, bx + t / 2, bz + t / 2, y - 0.3, y, edgeMat); // thickness of the floor
+      if (v.drop) continue;
+      // railing: posts every metre or so and a handrail, one solid collider for the floor it stands on
+      const len = Math.hypot(bx - ax, bz - az), posts = Math.max(1, Math.round(len / 1.2));
+      for (let i = 0; i <= posts; i++) { const k = i / posts, px = ax + (bx - ax) * k, pz = az + (bz - az) * k; add(px - 0.05, pz - 0.05, px + 0.05, pz + 0.05, y, y + 1.0, railMat); }
+      W.solids.push(add(ax - 0.06, az - 0.06, bx + 0.06, bz + 0.06, y + 0.95, y + 1.05, railMat));
+      add(ax - 0.03, az - 0.03, bx + 0.03, bz + 0.03, y + 0.45, y + 0.5, railMat);
+      col(ax - t, az - t, bx + t, bz + t, 'wall', null, y - 0.2, y + 1.1);
+    }
+    W.voidBlocks.push({ minX: x1, minZ: z1, maxX: x2, maxZ: z2, y0: y - 0.3, y1: y + FLOOR_H, type: 'void', active: true });
+  }
 
   /** A flight of stairs: steps on a solid block, side walls with a handrail, a railing round the hole upstairs, and a gate when it has a price. */
   function buildStairs(o: Extract<MapData['objects'][number], { kind: 'stairs' }>) {

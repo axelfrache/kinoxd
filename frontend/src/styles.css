@@ -255,6 +255,11 @@ kbd{font-family:'Saira Condensed';font-weight:700;font-size:13px;color:var(--gol
 .obj .switch.sel{stroke:#fff;stroke-width:2.5}
 .obj.stairs rect{fill:rgba(200,190,170,.55)}
 .obj.stairs line{stroke:rgba(11,14,21,.55);stroke-width:1}
+.edCanvas .void rect{fill:rgba(0,0,0,.55);stroke:#cfc8b8;stroke-width:2}
+.edCanvas .void.drop rect{stroke:#ff9a3a;stroke-dasharray:6 4}
+.edCanvas .void.sel rect{stroke:#e8b04a;stroke-width:3}
+.edCanvas .openAbove{fill:rgba(111,208,255,.08);stroke:rgba(111,208,255,.55);stroke-width:1.5;stroke-dasharray:3 4;pointer-events:none}
+.edCanvas .newRoom.void{fill:rgba(0,0,0,.4)}
 .edCanvas .ghostRoom{fill:none;stroke:rgba(242,239,230,.35);stroke-width:1.5;stroke-dasharray:5 4;pointer-events:none}
 .edCanvas .well rect{fill:rgba(0,0,0,.45);stroke:#e8b04a;stroke-width:1.5;stroke-dasharray:4 3}
 .edCanvas .handle{fill:#e8b04a;stroke:#0b0e15;stroke-width:1}

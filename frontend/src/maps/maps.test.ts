@@ -158,4 +158,21 @@ describe('floors and stairs', () => {
   it('rejects floors that do not exist', () => {
     expect(errs({ ...blankMap(), rooms: blankMap().rooms.map(r => ({ ...r, floor: 5 })) })).toMatch(/floor/);
   });
+
+  it('opens upstairs floors with voids over a room below', () => {
+    const m = twoFloors();
+    m.rooms[1].voids = [{ rect: [-6, 0, 6, 6] }];
+    expect(checkMap(m).errors).toEqual([]);
+    const bad = (rect: [number, number, number, number], tweak?: (x: MapData) => void) => {
+      const n = twoFloors(); n.rooms[1].voids = [{ rect }]; tweak?.(n); return errs(n);
+    };
+    expect(bad([-6, 0, 7, 6])).toMatch(/goes past the room/);
+    expect(bad([-1, -4, 1, -2])).toMatch(/runs into stairs/);
+    expect(bad([0, 0, 0.5, 6])).toMatch(/too small/);
+    expect(bad([-6, 0, 6, 6], n => n.objects.push({ kind: 'perk', perk: 'quick', at: [0, 3], floor: 1 }))).toMatch(/stands over a void/);
+    expect(bad([-6, 0, 6, 6], n => { n.rooms[0].rect = [-6, -6, 6, 4]; n.objects = n.objects.filter(o => o.kind !== 'box'); n.objects.push({ kind: 'box', at: [-3, 3.25], facing: 'N' }); }))
+      .toMatch(/must be over a room/);
+    const ground = blankMap(); ground.rooms[0].voids = [{ rect: [-2, -2, 2, 2] }];
+    expect(errs(ground)).toMatch(/on the ground floor/);
+  });
 });

@@ -40,7 +40,11 @@ export interface MapRoom {
   lights?: Vec2[];
   /** Floor the room is on (0 = ground floor when absent). */
   floor?: number;
+  /** Upstairs: where the room has no floor, open onto the room below (a mezzanine round a hall, a double-height room). */
+  voids?: MapVoid[];
 }
+/** A hole in a room's floor, with a railing round it unless players may drop through (`drop`). */
+export interface MapVoid { rect: Rect; drop?: boolean }
 
 /** Cut into a wall: `at` is the centre of the opening on the wall's centre line. */
 export interface MapOpening { type: 'window' | 'door'; at: Vec2; width: number; cost?: number; floor?: number }

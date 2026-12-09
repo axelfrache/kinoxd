@@ -333,6 +333,7 @@ export class Zombies {
         }
         collideCircle(p, z.elite ? 0.6 : R, W.colliders, false);
         if (!useStairs && W.stairBlocks.length) collideCircle(p, z.elite ? 0.6 : R, W.stairBlocks, false);
+        if (W.voidBlocks.length) collideCircle(p, z.elite ? 0.6 : R, W.voidBlocks, false);
         if (z.state === 'inside') p.y = W.groundAt(p.x, p.z, p.y);
       }
       this.followHead(z);

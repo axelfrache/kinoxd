@@ -126,6 +126,9 @@ export function stairsRooms(map: MapData, o: StairsObject) {
   const g = stairsGeom(o);
   return { lower: roomAt(map, g.foot[0], g.foot[1], g.floor), upper: roomAt(map, g.head[0], g.head[1], g.floor + 1) };
 }
+/** Every void of the map, with the floor it opens (the floor of its room). */
+export const mapVoids = (map: MapData) => map.rooms.flatMap(r => (r.voids ?? []).map(v => ({ ...v, floor: floorOf(r), room: r })));
+export const overlapRect = (a: Rect, b: Rect, e = 1e-3) => a[0] < b[2] - e && b[0] < a[2] - e && a[1] < b[3] - e && b[1] < a[3] - e;
 export const insideRect = (r: Rect, x: number, z: number, m = 0) => x >= r[0] - m && x <= r[2] + m && z >= r[1] - m && z <= r[3] + m;
 
 /** Where a wall-mounted item sits: on the face of the wall, `gap` in front of it. */
